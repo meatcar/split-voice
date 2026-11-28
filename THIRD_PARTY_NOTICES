@@ -28,4 +28,14 @@ https://developer.android.com/jetpack/androidx/releases/annotation
 Copyright The Android Open Source Project
 Licensed under Apache-2.0. The complete text is in LICENSE.
 
+Kotlin standard library 2.3.21
+https://github.com/JetBrains/kotlin
+Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+Licensed under Apache-2.0. The complete text is in LICENSE.
+
+JetBrains Java Annotations 13.0
+https://github.com/JetBrains/java-annotations
+Copyright JetBrains s.r.o.
+Licensed under Apache-2.0. The complete text is in LICENSE.
+
 LICENSE, NOTICE and THIRD_PARTY_NOTICES are also included in the APK's assets.

@@ -13,6 +13,12 @@
       "enabled": false,
     },
     {
+      // NOTE: Kotlin 2.4 needs R8 9.1; AGP 8 bundles R8 8.13.
+      "matchPackageNames": ["org.jetbrains.kotlin.android"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false,
+    },
+    {
       // NOTE: compileOnly version must match what Shizuku resolves at runtime.
       "matchPackageNames": ["androidx.annotation:annotation"],
       "enabled": false,

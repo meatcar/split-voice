@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
     id 'jacoco'
 }
 
@@ -35,6 +36,13 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        allWarningsAsErrors = true
+    }
+}
+
 def licenseAssets = tasks.register('licenseAssets', Sync) {
     from(rootProject.projectDir) {
         include 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES'
@@ -43,7 +51,8 @@ def licenseAssets = tasks.register('licenseAssets', Sync) {
 }
 tasks.named('preBuild') { dependsOn licenseAssets }
 
-def coverageClasses = fileTree(layout.buildDirectory.dir('intermediates/javac/debug/compileDebugJavaWithJavac/classes')) {
+def coverageClasses = files(layout.buildDirectory.dir('intermediates/javac/debug/compileDebugJavaWithJavac/classes'),
+        layout.buildDirectory.dir('tmp/kotlin-classes/debug')).asFileTree.matching {
     // NOTE: these run in Shizuku's shell process against hidden APIs; AudioServiceContractTest covers them on emulators.
     exclude '**/R.class', '**/R$*.class', '**/BuildConfig.class', '**/IRouteService*.class', '**/RouteService*.class',
             '**/AudioServiceBackend*.class'
