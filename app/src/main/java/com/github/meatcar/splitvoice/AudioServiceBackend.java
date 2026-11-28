@@ -1,5 +1,6 @@
 package com.github.meatcar.splitvoice;
 
+import android.annotation.SuppressLint;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 // NOTE: hidden IAudioService API; AudioServiceContractTest checks it on each emulator in the Instrumented workflow
+@SuppressLint("PrivateApi")
 final class AudioServiceBackend implements RouteTrial.Backend {
     private static final int CAPTURE_PRESET_VOICE_COMMUNICATION = MediaRecorder.AudioSource.VOICE_COMMUNICATION;
     private static final int ROLE_INPUT = 1;

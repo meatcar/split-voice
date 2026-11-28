@@ -25,6 +25,10 @@ android {
         }
     }
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/licenses')
+    lint {
+        warningsAsErrors = true
+        disable 'GradleDependency', 'NewerVersionAvailable'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
