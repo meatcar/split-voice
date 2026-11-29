@@ -1,0 +1,392 @@
+package com.github.meatcar.splitvoice
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.RemoteException
+import org.json.JSONArray
+import org.json.JSONException
+import rikka.shizuku.Shizuku
+import java.util.concurrent.Executors
+
+class RouteController(context: Context) {
+    enum class State { SETUP, WORKING, RECOVERY, ERROR, READY, CALL }
+
+    data class Side(val wanted: Device?, val actual: List<Device>, val foreign: Boolean) {
+        fun split() = wanted != null && RouteTrial.holds(actual, wanted)
+    }
+
+    @JvmRecord
+    data class Status(
+        val call: Boolean, val devices: List<Device>, val app: String?, val choice: String, val picked: Boolean,
+        val mic: Side, val headphones: Side, val refused: List<Device>,
+    ) {
+        fun side(input: Boolean) = if (input) mic else headphones
+        fun split() = mic.split() || headphones.split()
+    }
+
+    data class Line(val device: String, val why: String?)
+
+    private val context: Context = context.applicationContext
+    private val settings = Settings(this.context)
+    private val journal = this.context.getSharedPreferences("routing-recovery", Context.MODE_PRIVATE)
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val listeners = mutableListOf<Runnable>()
+    private val settingsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+    private val connectionTimeout = Runnable { connectionTimedOut() }
+    private val arguments = Shizuku.UserServiceArgs(
+        ComponentName("com.github.meatcar.splitvoice", RouteService::class.java.name))
+        .daemon(false).processNameSuffix("routes").debuggable(false).version(2)
+    private var service: IRouteService? = null
+    private var busy = false
+    private var dirty = false
+    private var binding = false
+    private var status: Status? = null
+    private var message: String? = string(R.string.start_shizuku)
+    @Volatile private var pick: String? = null
+    private val refused = linkedMapOf<String, Device>()
+    private var app: String? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            main.post {
+                main.removeCallbacks(connectionTimeout)
+                binding = false
+                service = IRouteService.Stub.asInterface(binder)
+                message = null
+                refresh()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            main.post { disconnected() }
+        }
+    }
+
+    init {
+        migrateJournal()
+        this.context.getSharedPreferences(Settings.NAME, Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(settingsChanged)
+        Shizuku.addBinderReceivedListenerSticky { main.post { refresh() } }
+        Shizuku.addBinderDeadListener { main.post { disconnected() } }
+        Shizuku.addRequestPermissionResultListener { request, result ->
+            if (request == 1) main.post {
+                if (result == PackageManager.PERMISSION_GRANTED) connect(false)
+                else show(string(R.string.permission_denied))
+            }
+        }
+    }
+
+    private fun disconnected() {
+        main.removeCallbacks(connectionTimeout)
+        service = null
+        binding = false
+        status = null
+        show(string(if (pending()) R.string.start_shizuku_restore else R.string.start_shizuku))
+    }
+
+    fun connect(allowPermissionPrompt: Boolean) {
+        if (binding || service != null) return
+        try {
+            when {
+                !Shizuku.pingBinder() ->
+                    show(string(if (pending()) R.string.start_shizuku_restore else R.string.start_shizuku))
+                Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
+                    if (allowPermissionPrompt) Shizuku.requestPermission(1) else show(string(R.string.allow_shizuku))
+                Shizuku.getUid() != RouteService.SHELL_UID -> show(string(R.string.not_root))
+                else -> {
+                    binding = true
+                    Shizuku.bindUserService(arguments, connection)
+                    show(string(R.string.connecting))
+                    main.postDelayed(connectionTimeout, 15000)
+                }
+            }
+        } catch (e: Exception) {
+            main.removeCallbacks(connectionTimeout)
+            binding = false
+            show(string(R.string.cannot_connect, e.javaClass.simpleName))
+        }
+    }
+
+    private fun connectionTimedOut() {
+        if (!binding) return
+        try {
+            Shizuku.unbindUserService(arguments, connection, false)
+        } catch (ignored: Exception) {
+            // NOTE: A stopped binder cannot be unbound.
+        }
+        disconnected()
+        show(string(R.string.timed_out))
+    }
+
+    fun refresh() {
+        if (service == null) connect(false) else reconcile()
+    }
+
+    fun pickForCall(choice: String) {
+        val status = status
+        pick = if (status != null && choice == settings.choiceFor(status.app)) null else choice
+        refresh()
+    }
+
+    private fun reconcile() {
+        val remote = service
+        if (binding || remote == null) return
+        if (busy) {
+            dirty = true
+            return
+        }
+        busy = true
+        dirty = false
+        if (status == null) notifyListeners()
+        worker.execute {
+            var result: Status? = null
+            var failure: String? = null
+            var lost = false
+            try {
+                result = reconcile(remote)
+            } catch (e: RemoteException) {
+                lost = true
+            } catch (e: IllegalStateException) {
+                failure = e.message
+            } catch (e: Exception) {
+                failure = string(R.string.connection_failed)
+            }
+            main.post {
+                busy = false
+                if (remote !== service) return@post
+                if (lost) {
+                    disconnected()
+                    return@post
+                }
+                if (result?.call == false) pick = null
+                status = result
+                message = failure
+                notifyListeners()
+                if (dirty) reconcile()
+            }
+        }
+    }
+
+    private fun reconcile(remote: IRouteService): Status {
+        val inspected = require(remote.inspect())
+        val call = inspected.getInt("mode") == AudioManager.MODE_IN_COMMUNICATION
+        val devices = Device.fromBundles(inspected, "devices")
+        val picked = if (call) pick else null
+        if (!call) {
+            refused.clear()
+            app = null
+        } else inspected.getString("app")?.let {
+            app = it
+            settings.markSeen(it)
+        }
+        val choice = when {
+            !call -> Settings.OFF
+            picked != null && settings.valid(picked) -> picked
+            else -> settings.choiceFor(app)
+        }
+        while (true) {
+            val plan = Routing.plan(choice, settings.profile(choice), devices, refused.keys)
+            val mics = recorded("input")
+            val outs = recorded("output")
+            record(including(mics, plan.mic), including(outs, plan.headphones))
+            val request = Bundle().apply {
+                putParcelableArrayList("inputExpected", Device.bundles(mics))
+                putParcelableArrayList("outputExpected", Device.bundles(outs))
+                plan.mic?.let { putBundle("inputWanted", it.toBundle()) }
+                plan.headphones?.let { putBundle("outputWanted", it.toBundle()) }
+            }
+            val routed = require(remote.route(request))
+            record(owned(routed, "input"), owned(routed, "output"))
+            var retry = false
+            for (input in listOf(true, false)) {
+                val wanted = plan.side(input)
+                if (wanted != null && routed.getBoolean((if (input) "input" else "output") + "Refused")) {
+                    refused[wanted.key()] = wanted
+                    retry = true
+                }
+            }
+            if (!retry) return Status(call, devices, app, choice, picked == choice,
+                side(plan.mic, routed, "input"), side(plan.headphones, routed, "output"), refused.values.toList())
+        }
+    }
+
+    private fun recorded(side: String): List<Device> {
+        val result = mutableListOf<Device>()
+        try {
+            val array = JSONArray(journal.getString(side, null) ?: "[]")
+            for (i in 0 until array.length()) result.add(Device.fromJson(array.getJSONObject(i)))
+        } catch (e: JSONException) {
+            // NOTE: unreadable record; the next route call rewrites it
+        }
+        return result
+    }
+
+    private fun record(inputs: List<Device>, outputs: List<Device>) {
+        check(journal.edit().putString("input", json(inputs)).putString("output", json(outputs)).commit()) {
+            string(R.string.cannot_save_recovery)
+        }
+    }
+
+    // NOTE: 0.1.35 and earlier recorded one USB receiver and one LE Audio headset
+    private fun migrateJournal() {
+        if (!journal.getBoolean("pending", false)) return
+        val receiver = journal.getString("receiver", null)
+        val earbuds = journal.getString("earbuds", null)
+        val editor = journal.edit().clear()
+        if (receiver != null) {
+            editor.putString("input", json(listOf(Device(0, true, AudioDeviceInfo.TYPE_USB_DEVICE, receiver, ""))))
+        }
+        if (earbuds != null) {
+            editor.putString("output", json(listOf(Device(0, false, AudioDeviceInfo.TYPE_BLE_HEADSET, earbuds, ""))))
+        }
+        editor.apply()
+    }
+
+    private fun require(result: Bundle?): Bundle {
+        checkNotNull(result) { string(R.string.no_result) }
+        check(result.getBoolean("ok")) { result.getString("message", string(R.string.check_failed)) }
+        return result
+    }
+
+    private fun string(id: Int, vararg args: Any): String = context.getString(id, *args)
+
+    fun state(): State {
+        val status = status
+        return when {
+            binding || (service != null && status == null && busy) -> State.WORKING
+            service == null -> if (pending()) State.RECOVERY else State.SETUP
+            status == null -> State.ERROR
+            status.call -> State.CALL
+            else -> State.READY
+        }
+    }
+
+    fun choices(): List<String> = listOf(Settings.AUTO) + settings.profiles().map { it.id } + Settings.OFF
+
+    fun nextChoice(): String {
+        val choices = choices()
+        val status = status
+        val index = choices.indexOf(status?.choice ?: Settings.AUTO)
+        for (step in 1..choices.size) {
+            val choice = choices[(index + step) % choices.size]
+            val profile = settings.profile(choice)
+            if (profile == null || status == null) return choice
+            val plan = Routing.plan(choice, profile, status.devices, setOf())
+            if (plan.mic != null || plan.headphones != null) return choice
+        }
+        return Settings.OFF
+    }
+
+    fun headline(): String = when (state()) {
+        State.SETUP -> string(R.string.title_setup)
+        State.WORKING -> string(R.string.title_working)
+        State.RECOVERY -> string(R.string.title_recovery)
+        State.ERROR -> string(R.string.title_error)
+        State.READY -> string(if (settings.anythingOn()) R.string.title_ready else R.string.title_off)
+        State.CALL -> string(when {
+            status!!.choice == Settings.OFF -> R.string.title_off
+            status!!.split() -> R.string.title_split
+            else -> R.string.title_not_split
+        })
+    }
+
+    fun detail(): String {
+        val state = state()
+        val status = status
+        if (state == State.CALL && status != null) {
+            val detail = string(R.string.call_detail, appLabel(status.app), label(status.choice))
+            return if (status.picked) string(R.string.call_detail_picked, detail) else detail
+        }
+        message?.let { return it }
+        if (state == State.READY) return string(if (settings.anythingOn()) R.string.ready_detail else R.string.off_detail)
+        return ""
+    }
+
+    fun line(input: Boolean): Line {
+        val status = status!!
+        val side = status.side(input)
+        val refusedHere = status.refused.filter { it.input == input }.map { it.label(context) }
+        if (side.foreign) {
+            val chosen = side.actual.firstOrNull()?.let(::withName)
+            return Line(chosen?.label(context) ?: string(R.string.android_choice), string(R.string.why_foreign))
+        }
+        side.wanted?.let { return Line(it.label(context), refused(refusedHere)) }
+        val why = when {
+            refusedHere.isNotEmpty() -> refused(refusedHere)
+            status.choice == Settings.AUTO -> when {
+                input -> string(R.string.why_no_external_mic)
+                status.mic.wanted != null -> string(R.string.why_no_headphones)
+                else -> null
+            }
+            settings.profile(status.choice)?.side(input).isNullOrEmpty() -> null
+            else -> string(if (input) R.string.why_no_profile_mic else R.string.why_no_profile_headphones)
+        }
+        return Line(string(R.string.android_choice), why)
+    }
+
+    private fun refused(devices: List<String>) =
+        if (devices.isEmpty()) null else string(R.string.why_refused, devices.joinToString(", "))
+
+    fun label(choice: String): String {
+        if (choice == Settings.AUTO) return string(R.string.choice_auto)
+        return settings.profile(choice)?.name ?: string(R.string.choice_off)
+    }
+
+    fun appLabel(packageName: String?): String {
+        if (packageName == null) return string(R.string.unknown_app)
+        val packages = context.packageManager
+        return try {
+            packages.getApplicationLabel(packages.getApplicationInfo(packageName, 0)).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    private fun withName(device: Device): Device = status?.devices?.firstOrNull { it.sameEndpoint(device) } ?: device
+
+    fun settings() = settings
+    fun shizukuRunning() = Shizuku.pingBinder()
+    fun pending() = recorded("input").isNotEmpty() || recorded("output").isNotEmpty()
+    fun busy() = busy || binding
+    fun connected() = service != null
+    fun message() = message
+    fun status() = status
+
+    fun observe(listener: Runnable) {
+        listeners.add(listener)
+        listener.run()
+    }
+
+    fun removeObserver(listener: Runnable) {
+        listeners.remove(listener)
+    }
+
+    private fun show(value: String) {
+        message = value
+        notifyListeners()
+    }
+
+    private fun notifyListeners() = listeners.toList().forEach { it.run() }
+
+    companion object {
+        private fun side(wanted: Device?, routed: Bundle, key: String) =
+            Side(wanted, Device.fromBundles(routed, key), routed.getBoolean(key + "Foreign"))
+
+        private fun including(devices: List<Device>, device: Device?) =
+            if (device == null || devices.any(device::sameEndpoint)) devices else devices + device
+
+        private fun owned(routed: Bundle, side: String) = listOfNotNull(Device.fromBundle(routed.getBundle(side + "Owned")))
+
+        private fun json(devices: List<Device>) = JSONArray(devices.map { it.toJson() }).toString()
+    }
+}

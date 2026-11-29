@@ -1,0 +1,84 @@
+package com.github.meatcar.splitvoice
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.os.Build
+import rikka.shizuku.Shizuku
+import java.util.Locale
+
+// NOTE: bug-report summary; must never include device addresses, names or identifiers
+object Diagnostics {
+    private val TYPES = mapOf(
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE to "built-in earpiece",
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "built-in speaker",
+        AudioDeviceInfo.TYPE_WIRED_HEADSET to "wired headset",
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "wired headphones",
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO to "bluetooth SCO",
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to "bluetooth A2DP",
+        AudioDeviceInfo.TYPE_USB_DEVICE to "USB device",
+        AudioDeviceInfo.TYPE_USB_ACCESSORY to "USB accessory",
+        AudioDeviceInfo.TYPE_USB_HEADSET to "USB headset",
+        AudioDeviceInfo.TYPE_BUILTIN_MIC to "built-in mic",
+        AudioDeviceInfo.TYPE_HEARING_AID to "hearing aid",
+        AudioDeviceInfo.TYPE_BLE_HEADSET to "LE headset",
+        AudioDeviceInfo.TYPE_BLE_SPEAKER to "LE speaker",
+        AudioDeviceInfo.TYPE_BLE_BROADCAST to "LE broadcast",
+    )
+
+    fun report(context: Context, routes: RouteController): String = buildString {
+        fun add(name: String, value: String) = append(name).append(": ").append(value).append('\n')
+        append("Split Voice diagnostics\n")
+        add("App", version(context))
+        add("Android", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        add("Phone", "${Build.MANUFACTURER} ${Build.MODEL}")
+        add("Build", Build.DISPLAY)
+        add("Shizuku", shizuku())
+        add("State", "${routes.headline()}: ${routes.message().orEmpty()}")
+        add("Recovery pending", routes.pending().toString())
+        val status = routes.status()
+        if (status == null) {
+            add("Routes", "not inspected")
+        } else {
+            add("Voice chat", status.call.toString())
+            add("Voice app", if (status.app == null) "unknown" else "detected")
+            add("Using", routes.label(status.choice) + if (status.picked) " (this call)" else "")
+            add("Mic", side(status.mic))
+            add("Headphones", side(status.headphones))
+            add("Refused", types(status.refused))
+            add("Inputs", types(status.devices.filter { it.input }))
+            add("Outputs", types(status.devices.filter { !it.input }))
+        }
+    }
+
+    private fun side(side: RouteController.Side): String {
+        val actual = types(side.actual)
+        val wanted = side.wanted
+        return when {
+            side.foreign -> "another app chose $actual"
+            wanted == null -> "Android's choice" + if (side.actual.isEmpty()) "" else ", set to $actual"
+            else -> (if (side.split()) "set to " else "not kept: ") + type(wanted.type)
+        }
+    }
+
+    fun type(value: Int): String = TYPES[value] ?: "type $value"
+
+    fun types(devices: List<Device>): String =
+        if (devices.isEmpty()) "none" else devices.joinToString(", ") { type(it.type) }
+
+    private fun version(context: Context): String = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "${info.versionName} (${info.longVersionCode})"
+    } catch (e: PackageManager.NameNotFoundException) {
+        "unknown"
+    }
+
+    private fun shizuku(): String = try {
+        if (!Shizuku.pingBinder()) "not running"
+        else String.format(Locale.ROOT, "running, version %d, uid %d, permission %s", Shizuku.getVersion(),
+            Shizuku.getUid(),
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) "granted" else "not granted")
+    } catch (e: Exception) {
+        "unreadable (${e.javaClass.simpleName})"
+    }
+}

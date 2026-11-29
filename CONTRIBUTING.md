@@ -6,7 +6,7 @@ Run `nix develop -c ./check` before sending a change. For a focused test run:
 nix develop -c ./check testDebugUnitTest --tests '*RouteControllerTest'
 ```
 
-The Android app uses Java 17, native Views and a Shizuku UserService. Keep device
+The Android app uses Kotlin, native Views and a Shizuku UserService. Keep device
 choice in `Routing`, saved choices in `Settings`, the shell-side compare-and-set in
 `RouteTrial`, hidden API calls in `AudioServiceBackend`, and the Binder surface in
 `RouteService`. `RouteController` reconciles: it reads audio state, plans with

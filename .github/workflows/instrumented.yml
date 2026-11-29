@@ -8,10 +8,10 @@ on:
     paths:
       - app/src/androidTest/**
       - app/src/debug/**
-      - app/src/main/java/com/github/meatcar/splitvoice/AudioServiceBackend.java
-      - app/src/main/java/com/github/meatcar/splitvoice/Device.java
-      - app/src/main/java/com/github/meatcar/splitvoice/RouteService.java
-      - app/src/main/java/com/github/meatcar/splitvoice/RouteTrial.java
+      - app/src/main/java/com/github/meatcar/splitvoice/AudioServiceBackend.kt
+      - app/src/main/java/com/github/meatcar/splitvoice/Device.kt
+      - app/src/main/java/com/github/meatcar/splitvoice/RouteService.kt
+      - app/src/main/java/com/github/meatcar/splitvoice/RouteTrial.kt
       - .github/workflows/instrumented.yml
 
 permissions:
