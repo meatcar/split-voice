@@ -9,7 +9,8 @@ public final class RouteServiceProbe {
     static final String PASS = "RouteServiceProbe PASS";
     private static final String SERVICE = "com.github.meatcar.splitvoice.RouteService";
     private static final String INTERFACE = "com.github.meatcar.splitvoice.IRouteService";
-    private static final int INSPECT = 1;
+    // NOTE: AIDL offsets explicit method IDs by FIRST_CALL_TRANSACTION
+    private static final int INSPECT = IBinder.FIRST_CALL_TRANSACTION + 1;
 
     // NOTE: framework classes only; app classes come from the APK under test, which R8 can shrink
     public static void main(String[] args) {
