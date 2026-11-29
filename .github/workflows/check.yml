@@ -24,6 +24,9 @@ jobs:
         run: nix develop -c shellcheck check .agents/setup .agents/resume .agents/sandbox/*.sh .github/sign-release
       - name: Test, lint and assemble
         run: nix develop -c ./check
+      # NOTE: R8 runs only for release; catch shrinker and release lint failures before Release does
+      - name: Release build
+        run: nix develop -c ./check lintRelease assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: split-voice-development

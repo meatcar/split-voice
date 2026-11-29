@@ -28,7 +28,9 @@ message or state, update `docs/reference.md`.
 | Hardware checklist | Before a release that touches routing | Below |
 
 `./check` enforces a line-coverage floor on everything except `RouteService` and
-`AudioServiceBackend`, which the contract test covers. `MainActivityTest` and
+`AudioServiceBackend`, which the contract test covers. Check also builds the R8-shrunk
+release APK on every PR. After changing `proguard-rules.pro` or the shell side, run the
+hardware checklist on a release APK. `MainActivityTest` and
 `AdvancedActivityTest` write a screenshot of each screen state to `app/build/reports/ui/`, and CI uploads them with
 the APK. Review them for any UI change. The test-only tile shadow fixes a missing
 `ShadowService` inheritance in Robolectric 4.14.1 so service destruction can be

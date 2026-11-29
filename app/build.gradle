@@ -17,7 +17,14 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { aidl true }
-    buildTypes { debug { enableUnitTestCoverage true } }
+    buildTypes {
+        debug { enableUnitTestCoverage true }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
