@@ -63,7 +63,7 @@ class SplitTileService : TileService() {
     }
 
     private fun act() {
-        if (routes.state() == RouteController.State.CALL) routes.pickForCall(routes.nextChoice()) else openApp()
+        if (routes.state() is RouteController.State.Call) routes.pickForCall(routes.nextChoice()) else openApp()
     }
 
     private fun openApp() {
@@ -75,17 +75,16 @@ class SplitTileService : TileService() {
         if (!listening) return
         val tile = qsTile ?: return
         val state = routes.state()
-        val status = routes.status()
-        val split = state == RouteController.State.CALL && status != null && status.split()
+        val split = state is RouteController.State.Call && state.status.split()
         tile.state = when {
             split -> Tile.STATE_ACTIVE
-            state == RouteController.State.WORKING -> Tile.STATE_UNAVAILABLE
+            state == RouteController.State.Working -> Tile.STATE_UNAVAILABLE
             else -> Tile.STATE_INACTIVE
         }
         val subtitle = when {
-            split -> routes.label(status.choice)
-            state == RouteController.State.SETUP -> getString(R.string.tile_state_setup)
-            state == RouteController.State.ERROR -> getString(R.string.tile_state_blocked)
+            split -> routes.label(state.status.choice)
+            state == RouteController.State.Setup -> getString(R.string.tile_state_setup)
+            state == RouteController.State.Error -> getString(R.string.tile_state_blocked)
             else -> routes.headline()
         }
         tile.label = getString(R.string.app_name)

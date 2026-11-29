@@ -66,9 +66,9 @@ class AutoRouteService : Service() {
             .setContentText(routes.detail())
             .setContentIntent(controls).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-        val status = routes.status()
-        if (routes.state() == RouteController.State.CALL && status != null) {
-            actions(routes.choices(), status.choice).forEachIndexed { index, choice ->
+        val state = routes.state()
+        if (state is RouteController.State.Call) {
+            actions(routes.choices(), state.status.choice).forEachIndexed { index, choice ->
                 val pick = Intent(this, AutoRouteService::class.java).setAction(PICK).putExtra("choice", choice)
                 builder.addAction(Notification.Action.Builder(null, routes.label(choice), PendingIntent.getService(
                     this, index + 1, pick, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())

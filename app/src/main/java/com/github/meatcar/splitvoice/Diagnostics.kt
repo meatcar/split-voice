@@ -36,11 +36,12 @@ object Diagnostics {
         add("Shizuku", shizuku())
         add("State", "${routes.headline()}: ${routes.message().orEmpty()}")
         add("Recovery pending", routes.pending().toString())
-        val status = routes.status()
-        if (status == null) {
+        val state = routes.state()
+        if (state !is RouteController.State.Inspected) {
             add("Routes", "not inspected")
         } else {
-            add("Voice chat", status.call.toString())
+            val status = state.status
+            add("Voice chat", (state is RouteController.State.Call).toString())
             add("Voice app", if (status.app == null) "unknown" else "detected")
             add("Using", routes.label(status.choice) + if (status.picked) " (this call)" else "")
             add("Mic", side(status.mic))

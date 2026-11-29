@@ -18,7 +18,15 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
 
 class RouteController(context: Context) {
-    enum class State { SETUP, WORKING, RECOVERY, ERROR, READY, CALL }
+    sealed interface State {
+        data object Setup : State
+        data object Working : State
+        data object Recovery : State
+        data object Error : State
+        sealed interface Inspected : State { val status: Status }
+        data class Ready(override val status: Status) : Inspected
+        data class Call(override val status: Status) : Inspected
+    }
 
     data class Side(val wanted: Device?, val actual: List<Device>, val foreign: Boolean) {
         fun split() = wanted != null && RouteTrial.holds(actual, wanted)
@@ -26,11 +34,12 @@ class RouteController(context: Context) {
 
     @JvmRecord
     data class Status(
-        val call: Boolean, val devices: List<Device>, val app: String?, val choice: String, val picked: Boolean,
+        val devices: List<Device>, val app: String?, val choice: String, val picked: Boolean,
         val mic: Side, val headphones: Side, val refused: List<Device>,
     ) {
         fun side(input: Boolean) = if (input) mic else headphones
         fun split() = mic.split() || headphones.split()
+        fun named(device: Device) = devices.firstOrNull { it.sameEndpoint(device) } ?: device
     }
 
     data class Line(val device: String, val why: String?)
@@ -50,7 +59,7 @@ class RouteController(context: Context) {
     private var busy = false
     private var dirty = false
     private var binding = false
-    private var status: Status? = null
+    private var inspected: State.Inspected? = null
     private var message: String? = string(R.string.start_shizuku)
     @Volatile private var pick: String? = null
     private val refused = linkedMapOf<String, Device>()
@@ -90,7 +99,7 @@ class RouteController(context: Context) {
         main.removeCallbacks(connectionTimeout)
         service = null
         binding = false
-        status = null
+        inspected = null
         show(string(if (pending()) R.string.start_shizuku_restore else R.string.start_shizuku))
     }
 
@@ -133,7 +142,7 @@ class RouteController(context: Context) {
     }
 
     fun pickForCall(choice: String) {
-        val status = status
+        val status = status()
         pick = if (status != null && choice == settings.choiceFor(status.app)) null else choice
         refresh()
     }
@@ -147,9 +156,9 @@ class RouteController(context: Context) {
         }
         busy = true
         dirty = false
-        if (status == null) notifyListeners()
+        if (inspected == null) notifyListeners()
         worker.execute {
-            var result: Status? = null
+            var result: State.Inspected? = null
             var failure: String? = null
             var lost = false
             try {
@@ -168,8 +177,8 @@ class RouteController(context: Context) {
                     disconnected()
                     return@post
                 }
-                if (result?.call == false) pick = null
-                status = result
+                if (result is State.Ready) pick = null
+                inspected = result
                 message = failure
                 notifyListeners()
                 if (dirty) reconcile()
@@ -177,7 +186,7 @@ class RouteController(context: Context) {
         }
     }
 
-    private fun reconcile(remote: IRouteService): Status {
+    private fun reconcile(remote: IRouteService): State.Inspected {
         val inspected = require(remote.inspect())
         val call = inspected.getInt("mode") == AudioManager.MODE_IN_COMMUNICATION
         val devices = Device.fromBundles(inspected, "devices")
@@ -215,8 +224,10 @@ class RouteController(context: Context) {
                     retry = true
                 }
             }
-            if (!retry) return Status(call, devices, app, choice, picked == choice,
+            if (retry) continue
+            val status = Status(devices, app, choice, picked == choice,
                 side(plan.mic, routed, "input"), side(plan.headphones, routed, "output"), refused.values.toList())
+            return if (call) State.Call(status) else State.Ready(status)
         }
     }
 
@@ -260,22 +271,17 @@ class RouteController(context: Context) {
 
     private fun string(id: Int, vararg args: Any): String = context.getString(id, *args)
 
-    fun state(): State {
-        val status = status
-        return when {
-            binding || (service != null && status == null && busy) -> State.WORKING
-            service == null -> if (pending()) State.RECOVERY else State.SETUP
-            status == null -> State.ERROR
-            status.call -> State.CALL
-            else -> State.READY
-        }
+    fun state(): State = when {
+        binding || (service != null && inspected == null && busy) -> State.Working
+        service == null -> if (pending()) State.Recovery else State.Setup
+        else -> inspected ?: State.Error
     }
 
     fun choices(): List<String> = listOf(Settings.AUTO) + settings.profiles().map { it.id } + Settings.OFF
 
     fun nextChoice(): String {
         val choices = choices()
-        val status = status
+        val status = status()
         val index = choices.indexOf(status?.choice ?: Settings.AUTO)
         for (step in 1..choices.size) {
             val choice = choices[(index + step) % choices.size]
@@ -287,37 +293,35 @@ class RouteController(context: Context) {
         return Settings.OFF
     }
 
-    fun headline(): String = when (state()) {
-        State.SETUP -> string(R.string.title_setup)
-        State.WORKING -> string(R.string.title_working)
-        State.RECOVERY -> string(R.string.title_recovery)
-        State.ERROR -> string(R.string.title_error)
-        State.READY -> string(if (settings.anythingOn()) R.string.title_ready else R.string.title_off)
-        State.CALL -> string(when {
-            status!!.choice == Settings.OFF -> R.string.title_off
-            status!!.split() -> R.string.title_split
+    fun headline(): String = string(when (val state = state()) {
+        State.Setup -> R.string.title_setup
+        State.Working -> R.string.title_working
+        State.Recovery -> R.string.title_recovery
+        State.Error -> R.string.title_error
+        is State.Ready -> if (settings.anythingOn()) R.string.title_ready else R.string.title_off
+        is State.Call -> when {
+            state.status.choice == Settings.OFF -> R.string.title_off
+            state.status.split() -> R.string.title_split
             else -> R.string.title_not_split
-        })
-    }
+        }
+    })
 
     fun detail(): String {
         val state = state()
-        val status = status
-        if (state == State.CALL && status != null) {
-            val detail = string(R.string.call_detail, appLabel(status.app), label(status.choice))
-            return if (status.picked) string(R.string.call_detail_picked, detail) else detail
+        if (state is State.Call) {
+            val detail = string(R.string.call_detail, appLabel(state.status.app), label(state.status.choice))
+            return if (state.status.picked) string(R.string.call_detail_picked, detail) else detail
         }
         message?.let { return it }
-        if (state == State.READY) return string(if (settings.anythingOn()) R.string.ready_detail else R.string.off_detail)
+        if (state is State.Ready) return string(if (settings.anythingOn()) R.string.ready_detail else R.string.off_detail)
         return ""
     }
 
-    fun line(input: Boolean): Line {
-        val status = status!!
+    fun line(status: Status, input: Boolean): Line {
         val side = status.side(input)
         val refusedHere = status.refused.filter { it.input == input }.map { it.label(context) }
         if (side.foreign) {
-            val chosen = side.actual.firstOrNull()?.let(::withName)
+            val chosen = side.actual.firstOrNull()?.let { status.named(it) }
             return Line(chosen?.label(context) ?: string(R.string.android_choice), string(R.string.why_foreign))
         }
         side.wanted?.let { return Line(it.label(context), refused(refusedHere)) }
@@ -352,15 +356,13 @@ class RouteController(context: Context) {
         }
     }
 
-    private fun withName(device: Device): Device = status?.devices?.firstOrNull { it.sameEndpoint(device) } ?: device
-
     fun settings() = settings
     fun shizukuRunning() = Shizuku.pingBinder()
     fun pending() = recorded("input").isNotEmpty() || recorded("output").isNotEmpty()
     fun busy() = busy || binding
     fun connected() = service != null
     fun message() = message
-    fun status() = status
+    fun status() = inspected?.status
 
     fun observe(listener: Runnable) {
         listeners.add(listener)

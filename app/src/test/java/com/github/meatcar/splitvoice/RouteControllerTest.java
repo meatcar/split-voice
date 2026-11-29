@@ -58,22 +58,22 @@ public class RouteControllerTest {
             }
         };
         RouteController routes = connect(remote);
-        assertEquals(RouteController.State.READY, routes.state());
+        assertTrue(routes.state() instanceof RouteController.State.Ready);
         assertFalse(routes.pending());
 
         call(remote, "com.discord");
         refresh(routes);
-        assertEquals(RouteController.State.CALL, routes.state());
+        assertTrue(routes.state() instanceof RouteController.State.Call);
         assertTrue(RouteTrial.holds(remote.audio.input, DJI));
         assertTrue(RouteTrial.holds(remote.audio.output, JABRA));
         assertEquals("Split", routes.headline());
-        assertEquals(new RouteController.Line("DJI Mic", null), routes.line(true));
+        assertEquals(new RouteController.Line("DJI Mic", null), routes.line(routes.status(), true));
         assertTrue(routes.pending());
         assertEquals(List.of("com.discord"), settings.seen());
 
         hangUp(remote);
         refresh(routes);
-        assertEquals(RouteController.State.READY, routes.state());
+        assertTrue(routes.state() instanceof RouteController.State.Ready);
         assertTrue(remote.audio.input.isEmpty());
         assertTrue(remote.audio.output.isEmpty());
         assertFalse(routes.pending());
@@ -84,8 +84,8 @@ public class RouteControllerTest {
         call(remote, "com.discord");
         RouteController routes = connect(remote);
         assertEquals("Not split", routes.headline());
-        assertEquals(new RouteController.Line("Android's choice", "No USB or wired mic connected"), routes.line(true));
-        assertEquals(new RouteController.Line("Android's choice", null), routes.line(false));
+        assertEquals(new RouteController.Line("Android's choice", "No USB or wired mic connected"), routes.line(routes.status(), true));
+        assertEquals(new RouteController.Line("Android's choice", null), routes.line(routes.status(), false));
         assertEquals(0, remote.audio.writes);
         assertFalse(routes.pending());
     }
@@ -124,7 +124,7 @@ public class RouteControllerTest {
         call(remote, "com.discord");
         RouteController routes = connect(remote);
         assertTrue(RouteTrial.holds(remote.audio.output, SPEAKER));
-        assertEquals(new RouteController.Line("Phone speaker", "Android refused Jabra Elite 10"), routes.line(false));
+        assertEquals(new RouteController.Line("Phone speaker", "Android refused Jabra Elite 10"), routes.line(routes.status(), false));
 
         hangUp(remote);
         refresh(routes);
@@ -143,7 +143,7 @@ public class RouteControllerTest {
         assertTrue(RouteTrial.holds(remote.audio.input, DJI));
         assertTrue(RouteTrial.holds(remote.audio.output, SPEAKER));
         assertEquals(new RouteController.Line("Phone speaker", "Chosen by another app. Split Voice leaves it alone."),
-                routes.line(false));
+                routes.line(routes.status(), false));
 
         hangUp(remote);
         refresh(routes);
@@ -205,7 +205,7 @@ public class RouteControllerTest {
         hangUp(remote);
         RouteController restarted = new RouteController(context);
         assertTrue(restarted.pending());
-        assertEquals(RouteController.State.RECOVERY, restarted.state());
+        assertEquals(RouteController.State.Recovery.INSTANCE, restarted.state());
         ReflectionHelpers.setField(restarted, "service", remote);
         refresh(restarted);
         assertTrue(remote.audio.input.isEmpty());
@@ -237,7 +237,7 @@ public class RouteControllerTest {
         refresh(routes);
         assertFalse(routes.connected());
         assertTrue(routes.pending());
-        assertEquals(RouteController.State.RECOVERY, routes.state());
+        assertEquals(RouteController.State.Recovery.INSTANCE, routes.state());
     }
 
     @Test public void eventsDuringARouteCoalesceIntoOneMorePass() throws Exception {
@@ -249,7 +249,7 @@ public class RouteControllerTest {
         routes.refresh();
         try {
             assertTrue(remote.enteredRoute.await(2, TimeUnit.SECONDS));
-            assertEquals(RouteController.State.WORKING, routes.state());
+            assertEquals(RouteController.State.Working.INSTANCE, routes.state());
             routes.refresh();
             routes.refresh();
             routes.pickForCall(Settings.OFF);

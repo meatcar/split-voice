@@ -24,7 +24,7 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var routes: RouteController
     private lateinit var watch: AudioWatch
-    private var settled = RouteController.State.SETUP
+    private var settled: RouteController.State = RouteController.State.Setup
     private var headline = ""
     private var chipChoices = listOf<String>()
     private val listener = Runnable { render() }
@@ -88,11 +88,10 @@ class MainActivity : Activity() {
 
     private fun render() {
         val state = routes.state()
-        val working = state == RouteController.State.WORKING
+        val working = state == RouteController.State.Working
         if (!working) settled = state
-        val status = routes.status()
-        val call = settled == RouteController.State.CALL && status != null
-        val split = call && status.split()
+        val call = state as? RouteController.State.Call
+        val split = call?.status?.split() == true
 
         renderStatus(settled, split, working)
         if (!working || headline.isEmpty()) headline = routes.headline()
@@ -100,12 +99,12 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.status).text = routes.detail()
         findViewById<View>(R.id.setup).visibility = if (routes.connected()) View.GONE else View.VISIBLE
         if (!routes.connected()) renderSetup()
-        findViewById<View>(R.id.routes).visibility = if (call) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.chips_scroll).visibility = if (call) View.VISIBLE else View.GONE
-        if (call) {
-            renderRoute(R.id.route_mic, routes.line(true), R.string.route_mic)
-            renderRoute(R.id.route_headphones, routes.line(false), R.string.route_headphones)
-            renderChips(status.choice)
+        findViewById<View>(R.id.routes).visibility = if (call != null) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.chips_scroll).visibility = if (call != null) View.VISIBLE else View.GONE
+        if (call != null) {
+            renderRoute(R.id.route_mic, routes.line(call.status, true), R.string.route_mic)
+            renderRoute(R.id.route_headphones, routes.line(call.status, false), R.string.route_headphones)
+            renderChips(call.status.choice)
         }
 
         val notifications = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -172,10 +171,10 @@ class MainActivity : Activity() {
         if (split) {
             container = R.color.primary_container; content = R.color.on_primary_container
             iconBackground = R.color.primary; iconTint = R.color.on_primary; icon = R.drawable.ic_check
-        } else if (state == RouteController.State.RECOVERY) {
+        } else if (state == RouteController.State.Recovery) {
             container = R.color.error_container; content = R.color.on_error_container
             iconBackground = R.color.error; iconTint = R.color.error_container; icon = R.drawable.ic_error
-        } else if (state == RouteController.State.ERROR) {
+        } else if (state == RouteController.State.Error) {
             icon = R.drawable.ic_info
         }
         findViewById<View>(R.id.status_card).backgroundTintList = getColorStateList(container)
