@@ -20,13 +20,27 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeNotNull;
 
 /** Checks the hidden audio API on this Android version, from the shell user that Shizuku provides. */
 @RunWith(AndroidJUnit4.class)
 public class AudioServiceContractTest {
     @Test public void shellCanRouteAndClearThroughHiddenAudioApi() throws Exception {
-        String output = probe("");
+        String output = probe(appApk(), AudioServiceProbe.class, "");
         assertTrue(output, output.contains(AudioServiceProbe.PASS));
+    }
+
+    @Test public void shellCreatesRouteServiceByName() throws Exception {
+        String output = probe(appApk(), RouteServiceProbe.class, "");
+        assertTrue(output, output.contains(RouteServiceProbe.PASS));
+    }
+
+    // NOTE: CI pushes the R8 release APK and passes its path; see instrumented.yml
+    @Test public void shellCreatesRouteServiceByNameFromReleaseApk() throws Exception {
+        String apk = InstrumentationRegistry.getArguments().getString("releaseApk");
+        assumeNotNull(apk);
+        String output = probe(apk, RouteServiceProbe.class, "");
+        assertTrue(output, output.contains(RouteServiceProbe.PASS));
     }
 
     @Test public void shellSeesWhichAppIsInAVoiceChat() throws Exception {
@@ -38,19 +52,21 @@ public class AudioServiceContractTest {
         try {
             assertEquals("emulator cannot record", AudioRecord.STATE_INITIALIZED, recording.getState());
             recording.startRecording();
-            String output = probe(app);
+            String output = probe(appApk(), AudioServiceProbe.class, app);
             assertTrue(output, output.contains(AudioServiceProbe.PASS));
         } finally {
             recording.release();
         }
     }
 
-    private static String probe(String argument) throws Exception {
-        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        String classpath = instrumentation.getTargetContext().getPackageCodePath()
-                + ":" + instrumentation.getContext().getPackageCodePath();
+    private static String appApk() {
+        return InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageCodePath();
+    }
+
+    private static String probe(String apk, Class<?> main, String argument) throws Exception {
+        String classpath = apk + ":" + InstrumentationRegistry.getInstrumentation().getContext().getPackageCodePath();
         return shell("CLASSPATH=" + classpath + " timeout 120 app_process /system/bin "
-                + AudioServiceProbe.class.getName() + " " + argument + " 2>&1; echo exit=$?\n");
+                + main.getName() + " " + argument + " 2>&1; echo exit=$?\n");
     }
 
     private static String shell(String script) throws Exception {

@@ -8,6 +8,7 @@ on:
     paths:
       - app/src/androidTest/**
       - app/src/debug/**
+      - app/proguard-rules.pro
       - app/src/main/java/com/github/meatcar/splitvoice/AudioServiceBackend.kt
       - app/src/main/java/com/github/meatcar/splitvoice/Device.kt
       - app/src/main/java/com/github/meatcar/splitvoice/RouteService.kt
@@ -53,7 +54,11 @@ jobs:
           disable-animations: true
           # NOTE: default options add -noaudio; the voice app test needs a working mic
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
-          script: nix develop -c ./check connectedDebugAndroidTest
+          # NOTE: the release APK is not installed; the contract test loads RouteService from it by path
+          script: |
+            nix develop -c ./check assembleRelease
+            nix develop -c adb push app/build/outputs/apk/release/app-release-unsigned.apk /data/local/tmp/split-voice-release.apk
+            nix develop -c ./check connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.releaseApk=/data/local/tmp/split-voice-release.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
