@@ -51,8 +51,8 @@ Profiles find a saved device again by Bluetooth address, by product name for USB
 | Can't check audio | Connected, but the last check failed. The message says why. |
 | Ready | No voice chat. Split Voice steps in when one starts. |
 | Off | Everything is off, or this call uses **Off** |
-| Split | A voice chat uses at least one device Split Voice chose |
-| Not split | A voice chat, but no chosen device is connected or allowed |
+| Split | A voice chat uses at least one device Split Voice chose. When Android does not say which device a side uses, a held choice counts. |
+| Not split | A voice chat, but no chosen device is connected or allowed, or the voice app uses other devices |
 
 During a voice chat the card also shows the app and choice, one row each for mic and headphones, and chips to [change the choice for this call](how-to.md#change-devices-for-one-call). "· this call" follows the choice you picked.
 
@@ -63,6 +63,16 @@ During a voice chat the card also shows the app and choice, one row each for mic
 | None of this profile's mics are connected / headphones are connected | The profile's list for that side has nothing connected |
 | Android refused … | Android rejected these devices for this call |
 | Chosen by another app. Split Voice leaves it alone. | Another app or tool set a preference first |
+
+Under each device, a dot shows what the call uses now. It updates as the call changes. Tap a row to see what it means and what to try.
+
+| Mic | Headphones | Dot | Meaning |
+| --- | --- | --- | --- |
+| Recording from … | Playing on … | Accent | The call uses this device. When the row names a different device, the dot is red: the voice app picked its own device. |
+| In use | In use | Accent | The call uses this side, but Android did not say which device |
+| | Activity unknown | Grey | This phone does not report call sound to Split Voice. Routing still works. |
+| Silenced by Android | Muted | Red | Android silences the mic, for example when another app holds it. Or the call sound is muted, for example at zero volume. |
+| Not recording | Not playing | Grey | Nothing records or plays for the call now |
 
 ## Tile
 
@@ -129,13 +139,13 @@ Split Voice has no internet or microphone permission.
 | Voice chat | Whether Android is in communication mode |
 | Voice app | Whether Split Voice could tell which app is in the call |
 | Using | The choice in use |
-| Mic, Headphones | What Split Voice set, or who chose instead, by device type |
+| Mic, Headphones | What Split Voice set, or who chose instead, by device type, and what the call uses when that differs |
 | Refused | Device types Android refused this call |
 | Inputs, Outputs | Connected device types |
 
 ## What Split Voice calls
 
-All calls go to `IAudioService` from the shell user.
+All calls go to `IAudioService` from the shell user. Split Voice also reads the hidden `getClientPackageName` of each recording, and `getPlayerState`, `getAudioDeviceInfos` and `getMutedBy` of each player.
 
 | Call | Purpose |
 | --- | --- |
@@ -143,4 +153,5 @@ All calls go to `IAudioService` from the shell user.
 | `setPreferredDevicesForStrategy`, `removePreferredDevicesForStrategy` | Voice chat output, the product strategy that serves `USAGE_VOICE_COMMUNICATION` |
 | `getPreferredDevicesForCapturePreset`, `getPreferredDevicesForStrategy` | Reading back what is set |
 | `getMode`, `isBluetoothScoOn`, `getAudioProductStrategies` | Voice chat state |
-| `getActiveRecordingConfigurations` | Which app records for voice chat, for app overrides |
+| `getActiveRecordingConfigurations` | Which app records for voice chat, for app overrides, and which mic it records from |
+| `getActivePlaybackConfigurations` | Which output voice chat sound plays on, and whether it is muted |

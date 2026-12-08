@@ -24,7 +24,7 @@ message or state, update `docs/reference.md`.
 | Layer | Runs | Covers |
 | --- | --- | --- |
 | Unit tests (`./check`) | Every push and PR | Device choice and settings as plain JUnit; the real `RouteTrial` over an in-memory audio server behind a fake Binder for the controller, tile and notification; every screen state with Robolectric on API 36 and 37 |
-| Contract test (`Instrumented` workflow) | Weekly, on demand, and on PRs that touch routing | `AudioServiceContractTest` runs `AudioServiceProbe` as the shell user on emulators for API 36 and 37, the two supported Android versions. It checks that the hidden calls exist, that a product strategy serves voice chat, that the emulator's built-in mic and speaker route and clear, that the shell sees which app records for voice chat, and that `RouteServiceProbe` creates `RouteService` by class name, as Shizuku does, from both the debug APK and the release APK. It also runs a smoke test of the screen. |
+| Contract test (`Instrumented` workflow) | Weekly, on demand, and on PRs that touch routing | `AudioServiceContractTest` runs `AudioServiceProbe` as the shell user on emulators for API 36 and 37, the two supported Android versions. It checks that the hidden calls exist, that a product strategy serves voice chat, that the emulator's built-in mic and speaker route and clear, that the shell sees which app records for voice chat, which mic it records from, and which output voice chat sound plays on, ignoring media and stopped players, and that `RouteServiceProbe` creates `RouteService` by class name, as Shizuku does, from both the debug APK and the release APK. It also runs a smoke test of the screen. |
 | Hardware checklist | Before a release that touches routing | Below |
 
 `./check` enforces a line-coverage floor on everything except `RouteService` and
@@ -47,7 +47,8 @@ wireless debugging so USB stays free for the mic.
 
 1. Run the [contract test on the phone](docs/how-to.md#check-a-phone-with-adb).
 2. Install the build and start a voice chat. The card says **Split** and names both
-   devices. Check mic input and headphone playback separately.
+   devices, and each row says **Recording from** or **Playing on** that device. Check
+   mic input and headphone playback separately.
 3. Unplug the mic during the call. The mic row says **Android's choice** and audio
    keeps working. Plug it back in; Split Voice uses it again.
 4. Pick **Off**, then **Automatic**, from the notification and from the tile.

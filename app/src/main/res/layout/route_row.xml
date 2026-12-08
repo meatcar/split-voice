@@ -1,6 +1,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:minHeight="36dp" android:paddingVertical="4dp" android:orientation="horizontal"
+    android:background="@drawable/row_ripple"
     android:screenReaderFocusable="true">
     <ImageView android:id="@+id/route_icon" android:layout_width="20dp" android:layout_height="20dp"
         android:layout_marginTop="1dp" android:importantForAccessibility="no" />
@@ -10,5 +11,11 @@
             android:layout_height="wrap_content" android:textSize="16sp" android:fontFamily="sans-serif-medium" />
         <TextView android:id="@+id/route_why" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="14sp" android:alpha="0.8" />
+        <TextView android:id="@+id/route_check" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textSize="14sp"
+            android:drawableStart="@drawable/dot" android:drawablePadding="8dp" android:gravity="center_vertical" />
     </LinearLayout>
+    <ImageView android:id="@+id/route_more" android:layout_width="20dp" android:layout_height="20dp"
+        android:layout_marginTop="1dp" android:layout_marginStart="8dp" android:alpha="0.8"
+        android:src="@drawable/ic_info" android:importantForAccessibility="no" />
 </LinearLayout>

@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.os.Bundle;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -49,6 +50,81 @@ public class RouteControllerTest {
         FakeRouteService.awaitIdle(routes);
     }
 
+    private static void assertLine(String device, String why, RouteController.Line line) {
+        assertEquals(device, line.getDevice());
+        assertEquals(why, line.getWhy());
+    }
+
+    private static void assertCheck(RouteController.Health health, String summary, RouteController.Line line) {
+        assertEquals(health, line.getCheck().getHealth());
+        assertEquals(summary, line.getCheck().getSummary());
+    }
+
+    @Test public void inspectReadsCallActivityOnlyInACallAndSurvivesAPhoneThatHidesIt() throws Exception {
+        RouteTrialTest.MemoryBackend audio = new RouteTrialTest.MemoryBackend();
+        audio.hidesPlayers = true;
+        audio.micUse = new RouteTrial.Use(List.of(DJI), false);
+        audio.mode = AudioManager.MODE_NORMAL;
+        Bundle idle = new Bundle();
+        RouteTrial.inspect(audio, idle);
+        assertFalse(idle.containsKey("inputUse"));
+        assertFalse(idle.containsKey("outputUnknown"));
+
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION;
+        Bundle call = new Bundle();
+        RouteTrial.inspect(audio, call);
+        assertTrue(call.getBoolean("outputUnknown"));
+        assertTrue(RouteTrial.Use.fromBundle(call.getBundle("inputUse")).devices().get(0).sameEndpoint(DJI));
+    }
+
+    @Test public void eachRowChecksWhatTheCallActuallyUses() throws Exception {
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        call(remote, "com.discord");
+        remote.audio.micUse = new RouteTrial.Use(List.of(new Device(99, true, DJI.type(), DJI.address(), "")), false);
+        RouteController routes = connect(remote);
+        assertCheck(RouteController.Health.ACTIVE, "Recording from DJI Mic", routes.line(routes.status(), true));
+        assertCheck(RouteController.Health.IDLE, "Not playing", routes.line(routes.status(), false));
+        assertEquals("Split", routes.headline());
+
+        remote.audio.micUse = new RouteTrial.Use(List.of(PHONE_MIC), false);
+        remote.audio.outputUse = new RouteTrial.Use(List.of(SPEAKER, JABRA), false);
+        refresh(routes);
+        RouteController.Line mic = routes.line(routes.status(), true);
+        assertCheck(RouteController.Health.PROBLEM, "Recording from Phone mic", mic);
+        assertTrue(mic.getCheck().getHelp(), mic.getCheck().getHelp().startsWith("com.discord records from Phone mic, not DJI Mic."));
+        assertCheck(RouteController.Health.ACTIVE, "Playing on Jabra Elite 10", routes.line(routes.status(), false));
+        assertEquals("Split", routes.headline());
+
+        remote.audio.outputUse = new RouteTrial.Use(List.of(SPEAKER), false);
+        refresh(routes);
+        assertCheck(RouteController.Health.PROBLEM, "Playing on Phone speaker", routes.line(routes.status(), false));
+        assertEquals("Not split", routes.headline());
+
+        remote.audio.hidesPlayers = true;
+        refresh(routes);
+        assertCheck(RouteController.Health.IDLE, "Activity unknown", routes.line(routes.status(), false));
+        assertEquals("Split", routes.headline());
+        assertTrue(RouteTrial.holds(remote.audio.output, JABRA));
+        remote.audio.hidesPlayers = false;
+
+        remote.audio.micUse = new RouteTrial.Use(List.of(DJI), true);
+        remote.audio.outputUse = new RouteTrial.Use(List.of(JABRA), true);
+        refresh(routes);
+        assertCheck(RouteController.Health.PROBLEM, "Silenced by Android", routes.line(routes.status(), true));
+        assertCheck(RouteController.Health.PROBLEM, "Muted", routes.line(routes.status(), false));
+    }
+
+    @Test public void androidsChoiceAcceptsWhicheverDeviceTheCallUses() throws Exception {
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA);
+        call(remote, "com.discord");
+        remote.audio.micUse = new RouteTrial.Use(List.of(PHONE_MIC), false);
+        remote.audio.outputUse = new RouteTrial.Use(List.of(new Device(70, false, JABRA.type(), JABRA.address(), "")), false);
+        RouteController routes = connect(remote);
+        assertLine("Android's choice", null, routes.line(routes.status(), false));
+        assertCheck(RouteController.Health.ACTIVE, "Recording from Phone mic", routes.line(routes.status(), true));
+        assertCheck(RouteController.Health.ACTIVE, "Playing on Jabra Elite 10", routes.line(routes.status(), false));
+    }
+
     @Test public void automaticRecordsBeforeWritingAndCleansUpWhenTheCallEnds() throws Exception {
         FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA_MIC, JABRA, DJI);
         remote.beforeRoute = () -> {
@@ -67,7 +143,7 @@ public class RouteControllerTest {
         assertTrue(RouteTrial.holds(remote.audio.input, DJI));
         assertTrue(RouteTrial.holds(remote.audio.output, JABRA));
         assertEquals("Split", routes.headline());
-        assertEquals(new RouteController.Line("DJI Mic", null), routes.line(routes.status(), true));
+        assertLine("DJI Mic", null, routes.line(routes.status(), true));
         assertTrue(routes.pending());
         assertEquals(List.of("com.discord"), settings.seen());
 
@@ -84,8 +160,8 @@ public class RouteControllerTest {
         call(remote, "com.discord");
         RouteController routes = connect(remote);
         assertEquals("Not split", routes.headline());
-        assertEquals(new RouteController.Line("Android's choice", "No USB or wired mic connected"), routes.line(routes.status(), true));
-        assertEquals(new RouteController.Line("Android's choice", null), routes.line(routes.status(), false));
+        assertLine("Android's choice", "No USB or wired mic connected", routes.line(routes.status(), true));
+        assertLine("Android's choice", null, routes.line(routes.status(), false));
         assertEquals(0, remote.audio.writes);
         assertFalse(routes.pending());
     }
@@ -124,7 +200,7 @@ public class RouteControllerTest {
         call(remote, "com.discord");
         RouteController routes = connect(remote);
         assertTrue(RouteTrial.holds(remote.audio.output, SPEAKER));
-        assertEquals(new RouteController.Line("Phone speaker", "Android refused Jabra Elite 10"), routes.line(routes.status(), false));
+        assertLine("Phone speaker", "Android refused Jabra Elite 10", routes.line(routes.status(), false));
 
         hangUp(remote);
         refresh(routes);
@@ -142,8 +218,7 @@ public class RouteControllerTest {
         RouteController routes = connect(remote);
         assertTrue(RouteTrial.holds(remote.audio.input, DJI));
         assertTrue(RouteTrial.holds(remote.audio.output, SPEAKER));
-        assertEquals(new RouteController.Line("Phone speaker", "Chosen by another app. Split Voice leaves it alone."),
-                routes.line(routes.status(), false));
+        assertLine("Phone speaker", "Chosen by another app. Split Voice leaves it alone.", routes.line(routes.status(), false));
 
         hangUp(remote);
         refresh(routes);

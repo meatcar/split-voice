@@ -20,7 +20,7 @@ class AutoRouteService : Service() {
     override fun onCreate() {
         super.onCreate()
         routes = (application as SplitVoiceApplication).routes()
-        watch = AudioWatch(this, routes::refresh)
+        watch = AudioWatch(this, false, routes::refresh)
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,
             getString(R.string.automatic_channel), NotificationManager.IMPORTANCE_LOW))
     }

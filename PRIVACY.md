@@ -7,8 +7,8 @@ accounts, no ads and no crash reporting.
   anything off the phone. Links to Shizuku, the documentation and GitHub issues open in
   your browser.
 - **Audio:** it does not record audio and does not request microphone permission.
-  It only asks Android which audio devices are connected and sets which input and
-  output Android prefers.
+  It only asks Android which audio devices are connected and which ones a voice chat
+  uses and whether Android mutes it, and sets which input and output Android prefers.
 - **Local data:** it keeps on the phone your profiles, with the name and
   Bluetooth address of each device you add; the apps you set a choice for or used
   for voice chat; and a recovery record of the devices it set during a call, deleted

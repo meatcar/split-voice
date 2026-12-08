@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.os.IBinder
@@ -49,13 +50,31 @@ class AudioServiceBackend : RouteTrial.Backend {
             .invoke(null, AudioManager.GET_DEVICES_ALL) as Array<*>).map { Device.of(it as AudioDeviceInfo) }
 
     // NOTE: hidden getter; callers without MODIFY_AUDIO_ROUTING get empty names
-    override fun voiceApp(): String? {
-        val getter by lazy { AudioRecordingConfiguration::class.java.getMethod("getClientPackageName") }
-        val apps = (call("getActiveRecordingConfigurations", NONE) as List<*>).mapNotNull {
-            val recording = it as AudioRecordingConfiguration
-            (getter.invoke(recording) as String?)?.ifEmpty { null }?.let { app -> recording.clientAudioSource to app }
+    override fun voice(): RouteTrial.Voice {
+        val recordings = (call("getActiveRecordingConfigurations", NONE) as List<*>)
+            .filterIsInstance<AudioRecordingConfiguration>()
+        val voice = recordings.filter { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
+        val getter = AudioRecordingConfiguration::class.java.getMethod("getClientPackageName")
+        val app = (voice + recordings).firstNotNullOfOrNull { (getter.invoke(it) as String?)?.ifEmpty { null } }
+        val mic = voice.firstOrNull()?.let {
+            RouteTrial.Use(listOfNotNull(it.audioDevice?.let(Device::of)), it.isClientSilenced)
         }
-        return (apps.firstOrNull { it.first == MediaRecorder.AudioSource.VOICE_COMMUNICATION } ?: apps.firstOrNull())?.second
+        return RouteTrial.Voice(app, mic)
+    }
+
+    // NOTE: the headphones preference covers every voice chat player; callers without MODIFY_AUDIO_ROUTING get no devices
+    override fun playing(): RouteTrial.Use? {
+        val type = AudioPlaybackConfiguration::class.java
+        val players = (call("getActivePlaybackConfigurations", NONE) as List<*>)
+            .filterIsInstance<AudioPlaybackConfiguration>().filter {
+                it.audioAttributes.usage == AudioAttributes.USAGE_VOICE_COMMUNICATION &&
+                    type.getMethod("getPlayerState").invoke(it) as Int == PLAYER_STATE_STARTED
+            }
+        if (players.isEmpty()) return null
+        val devices = players.flatMap { player ->
+            (type.getMethod("getAudioDeviceInfos").invoke(player) as List<*>).map { Device.of(it as AudioDeviceInfo) }
+        }.distinct()
+        return RouteTrial.Use(devices, players.all { type.getMethod("getMutedBy").invoke(it) as Int != 0 })
     }
 
     private fun call(method: String, types: Array<Class<*>>, vararg args: Any): Any? = try {
@@ -96,6 +115,7 @@ class AudioServiceBackend : RouteTrial.Backend {
         const val CAPTURE_PRESET_VOICE_COMMUNICATION = MediaRecorder.AudioSource.VOICE_COMMUNICATION
         const val ROLE_INPUT = 1
         const val ROLE_OUTPUT = 2
+        const val PLAYER_STATE_STARTED = 2
         val NONE = arrayOf<Class<*>>()
         val TARGET = arrayOf<Class<*>>(Int::class.java)
         val TARGET_DEVICES = arrayOf(Int::class.java, List::class.java)

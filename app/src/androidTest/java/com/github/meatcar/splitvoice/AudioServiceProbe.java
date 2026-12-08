@@ -10,10 +10,10 @@ import java.util.List;
 public final class AudioServiceProbe {
     static final String PASS = "AudioServiceProbe PASS";
 
-    /** With an argument, checks only that the voice app lookup names that package. */
+    /** With arguments "<package> playing|silent", checks only what the shell sees of that package's voice chat. */
     public static void main(String[] args) {
         try {
-            if (args.length > 0) voiceApp(args[0]);
+            if (args.length > 0) voice(args[0], args[1].equals("playing"));
             else route();
             System.out.println(PASS);
         } catch (Throwable failure) {
@@ -23,9 +23,19 @@ public final class AudioServiceProbe {
         System.exit(0);
     }
 
-    private static void voiceApp(String expected) throws Exception {
-        String found = new AudioServiceBackend().voiceApp();
-        RouteTrial.require(expected.equals(found), "voice app lookup returned " + found);
+    private static void voice(String expected, boolean playing) throws Exception {
+        AudioServiceBackend audio = new AudioServiceBackend();
+        RouteTrial.Voice voice = audio.voice();
+        RouteTrial.require(expected.equals(voice.app()), "voice app lookup returned " + voice.app());
+        RouteTrial.Use mic = voice.mic();
+        RouteTrial.require(mic != null && mic.devices().size() == 1
+                && mic.devices().get(0).type() == AudioDeviceInfo.TYPE_BUILTIN_MIC, "mic use returned " + mic);
+        RouteTrial.Use output = audio.playing();
+        if (playing) {
+            RouteTrial.require(output != null && !output.devices().isEmpty() && !output.muted(), "output use returned " + output);
+        } else {
+            RouteTrial.require(output == null, "media or stopped voice players counted as voice chat: " + output);
+        }
     }
 
     private static void route() throws Exception {
@@ -68,7 +78,8 @@ public final class AudioServiceProbe {
             @Override public int mode() { return mode; }
             @Override public boolean sco() throws Exception { return backend.sco(); }
             @Override public List<Device> devices() throws Exception { return backend.devices(); }
-            @Override public String voiceApp() throws Exception { return backend.voiceApp(); }
+            @Override public RouteTrial.Voice voice() throws Exception { return backend.voice(); }
+            @Override public RouteTrial.Use playing() throws Exception { return backend.playing(); }
             @Override public List<Device> preferences(boolean input) throws Exception { return backend.preferences(input); }
             @Override public void prefer(boolean input, Device device) throws Exception { backend.prefer(input, device); }
         };
