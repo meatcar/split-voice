@@ -10,6 +10,8 @@ Plug in a mic and it just works. Profiles and per-app choices are there when you
 
 You need Android 16 or 17, a mic that plugs into the phone, such as a wireless mic receiver on USB-C, and headphones. LE Audio headphones work best.
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/meatcar/split-voice"><img src="docs/images/obtainium.png" height="48" alt="Get it on Obtainium"></a>
+
 Install the APK from [Releases](https://github.com/meatcar/split-voice/releases/latest), or add `https://github.com/meatcar/split-voice` to [Obtainium](https://obtainium.imranr.dev/) for updates. Then follow [the tutorial](docs/tutorial.md).
 
 ## Documentation
@@ -42,4 +44,4 @@ Split Voice uses hidden Android audio APIs and changes system-wide routing durin
 
 Inspired by [BTMicFix](https://github.com/Endda/BTMicFix) by Endda. Built with [Shizuku](https://shizuku.rikka.app/) and [meatcar/nix-templates](https://github.com/meatcar/nix-templates).
 
-By [Denys](https://denys.me). Licensed under [Apache-2.0](LICENSE). Dependency notices are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+Licensed under [Apache-2.0](LICENSE). Dependency notices are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
