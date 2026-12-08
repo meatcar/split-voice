@@ -111,3 +111,23 @@ jobs:
           gh release create "$RELEASE_TAG" \
             "dist/split-voice-$RELEASE_TAG.apk" dist/SHA256SUMS \
             --target "$GITHUB_SHA" --title "Split Voice $RELEASE_TAG" --notes-file notes.md
+      # NOTE: API commits from GITHUB_TOKEN are signed by GitHub and trigger no workflow
+      - name: Update README screenshot
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          path=docs/images/screen.png
+          nix shell --inputs-from . nixpkgs#imagemagick -c magick \
+            app/build/reports/ui/call-split.png -crop 360x470+0+0 +repage -strip "$path"
+          if git diff --quiet -- "$path"; then
+            echo "Screenshot unchanged"
+            exit 0
+          fi
+          sha=$(gh api "repos/$GH_REPO/contents/$path?ref=main" --jq .sha)
+          gh api -X PUT "repos/$GH_REPO/contents/$path" \
+            -f message="docs: update screenshot for $RELEASE_TAG" -f branch=main \
+            -f sha="$sha" -f content="$(base64 -w0 "$path")" > /dev/null

@@ -116,6 +116,9 @@ workflow derives the version from the commit count: `versionCode` is the count a
 `VERSION_BASE` in `.github/workflows/release.yml` to start a new minor or major
 line. The workflow runs tests and lint, builds the release APK, checks its
 signature against the configured certificate, and publishes it with `SHA256SUMS`.
+It then crops the top 360×470 of the `call-split` capture into
+`docs/images/screen.png`, the README screenshot, and commits it to `main` through
+the GitHub API when it changed. GitHub signs that commit.
 Run it manually from the Actions tab to retry; it skips versions already released.
 Published APKs are not replaced.
 
