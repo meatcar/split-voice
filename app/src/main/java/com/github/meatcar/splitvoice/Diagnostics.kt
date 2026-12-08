@@ -58,7 +58,9 @@ object Diagnostics {
         return when {
             side.foreign -> "another app chose $actual"
             wanted == null -> "Android's choice" + if (side.actual.isEmpty()) "" else ", set to $actual"
-            else -> (if (side.split()) "set to " else "not kept: ") + type(wanted.type)
+            !RouteTrial.holds(side.actual, wanted) -> "not kept: " + type(wanted.type)
+            side.split() -> "set to " + type(wanted.type)
+            else -> "set to " + type(wanted.type) + ", call uses " + types(side.use?.devices.orEmpty())
         }
     }
 

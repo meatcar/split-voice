@@ -2,8 +2,10 @@ package com.github.meatcar.splitvoice;
 
 import android.Manifest;
 import android.app.Instrumentation;
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.os.ParcelFileDescriptor;
 
@@ -49,14 +51,32 @@ public class AudioServiceContractTest {
         instrumentation.getUiAutomation().grantRuntimePermission(app, Manifest.permission.RECORD_AUDIO);
         AudioRecord recording = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 16000);
+        AudioTrack voice = silence(AudioAttributes.USAGE_VOICE_COMMUNICATION);
+        AudioTrack media = silence(AudioAttributes.USAGE_MEDIA);
         try {
             assertEquals("emulator cannot record", AudioRecord.STATE_INITIALIZED, recording.getState());
             recording.startRecording();
-            String output = probe(appApk(), AudioServiceProbe.class, app);
+            media.play();
+            String output = probe(appApk(), AudioServiceProbe.class, app + " silent");
+            assertTrue(output, output.contains(AudioServiceProbe.PASS));
+            voice.play();
+            output = probe(appApk(), AudioServiceProbe.class, app + " playing");
             assertTrue(output, output.contains(AudioServiceProbe.PASS));
         } finally {
+            media.release();
+            voice.release();
             recording.release();
         }
+    }
+
+    private static AudioTrack silence(int usage) {
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(usage).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(32000).build();
+        track.write(new byte[32000], 0, 32000);
+        return track;
     }
 
     private static String appApk() {

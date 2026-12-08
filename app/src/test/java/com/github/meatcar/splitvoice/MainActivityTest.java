@@ -23,6 +23,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.List;
@@ -99,12 +100,21 @@ public class MainActivityTest {
         FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA_MIC, JABRA, DJI);
         remote.audio.mode = AudioManager.MODE_IN_COMMUNICATION;
         remote.audio.app = "com.discord";
+        remote.audio.micUse = new RouteTrial.Use(List.of(DJI), false);
+        remote.audio.outputUse = new RouteTrial.Use(List.of(JABRA), false);
         try (var controller = launchConnected(remote)) {
             MainActivity activity = controller.get();
             assertEquals("Split", text(activity, R.id.status_title));
             assertEquals("com.discord · Automatic", text(activity, R.id.status));
             assertEquals("DJI Mic", route(activity, R.id.route_mic, R.id.route_device));
+            assertEquals("Recording from DJI Mic", route(activity, R.id.route_mic, R.id.route_check));
             assertEquals("Jabra Elite 10", route(activity, R.id.route_headphones, R.id.route_device));
+            assertEquals("Playing on Jabra Elite 10", route(activity, R.id.route_headphones, R.id.route_check));
+            activity.findViewById(R.id.route_mic).performClick();
+            var dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("com.discord records from DJI Mic. Speak, and com.discord should show that it hears you.",
+                    shadowOf(dialog).getMessage().toString());
+            dialog.dismiss();
             RadioGroup chips = activity.findViewById(R.id.chips);
             assertEquals(2, chips.getChildCount());
             assertTrue(((RadioButton) chips.getChildAt(0)).isChecked());
@@ -133,6 +143,30 @@ public class MainActivityTest {
             assertEquals(View.GONE, activity.findViewById(R.id.route_headphones).findViewById(R.id.route_why).getVisibility());
             assertEquals(3, ((RadioGroup) activity.findViewById(R.id.chips)).getChildCount());
             capture(activity, "call-fallback");
+        }
+    }
+
+    @Test public void callScreenFlagsAMicTheAppDidNotPickAndMutedSound() throws Exception {
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        remote.audio.mode = AudioManager.MODE_IN_COMMUNICATION;
+        remote.audio.app = "com.discord";
+        remote.audio.micUse = new RouteTrial.Use(List.of(PHONE_MIC), false);
+        remote.audio.outputUse = new RouteTrial.Use(List.of(SPEAKER), true);
+        try (var controller = launchConnected(remote)) {
+            MainActivity activity = controller.get();
+            assertEquals("Not split", text(activity, R.id.status_title));
+            assertEquals("Recording from Phone mic", route(activity, R.id.route_mic, R.id.route_check));
+            assertEquals("Muted", route(activity, R.id.route_headphones, R.id.route_check));
+            TextView check = activity.findViewById(R.id.route_mic).findViewById(R.id.route_check);
+            assertEquals(activity.getColor(R.color.error), check.getCompoundDrawableTintList().getDefaultColor());
+            capture(activity, "call-check-problem");
+
+            activity.findViewById(R.id.route_mic).performClick();
+            var dialog = ShadowAlertDialog.getLatestAlertDialog();
+            remote.audio.micUse = new RouteTrial.Use(List.of(DJI), false);
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            assertTrue(shadowOf(dialog).getMessage().toString().startsWith("com.discord records from DJI Mic."));
         }
     }
 

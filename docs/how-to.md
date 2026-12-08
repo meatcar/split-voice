@@ -63,7 +63,7 @@ Use the compatibility template to report a phone, mic or headphones that work or
 
 ## Check a phone with adb
 
-This checks that the phone's hidden audio calls still work the way Split Voice expects. CI runs the same check on emulators. It routes the phone's own mic and speaker during a pretend voice chat, clears them again, and records a second of audio to check that Split Voice can tell which app is in a voice chat.
+This checks that the phone's hidden audio calls still work the way Split Voice expects. CI runs the same check on emulators. It routes the phone's own mic and speaker during a pretend voice chat, clears them again, and records and plays a second of audio to check that Split Voice can tell which app is in a voice chat and which devices it uses.
 
 1. [Uninstall Split Voice](#uninstall-safely). The test installs a development build with a different signing key.
 2. End any voice chat.

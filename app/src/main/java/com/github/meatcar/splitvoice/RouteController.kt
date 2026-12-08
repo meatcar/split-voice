@@ -28,8 +28,14 @@ class RouteController(context: Context) {
         data class Call(override val status: Status) : Inspected
     }
 
-    data class Side(val wanted: Device?, val actual: List<Device>, val foreign: Boolean) {
-        fun split() = wanted != null && RouteTrial.holds(actual, wanted)
+    /** One side of the routing; [use] is what the call uses now, and [unknown] means Android did not say. */
+    data class Side(
+        val wanted: Device?, val actual: List<Device>, val foreign: Boolean,
+        val use: RouteTrial.Use?, val unknown: Boolean,
+    ) {
+        /** Android holds the wanted device, and the call uses it or does not say which device it uses. */
+        fun split() = wanted != null && RouteTrial.holds(actual, wanted) &&
+            use?.devices.let { it.isNullOrEmpty() || it.any(wanted::sameEndpoint) }
     }
 
     @JvmRecord
@@ -42,7 +48,12 @@ class RouteController(context: Context) {
         fun named(device: Device) = devices.firstOrNull { it.sameEndpoint(device) } ?: device
     }
 
-    data class Line(val device: String, val why: String?)
+    enum class Health { ACTIVE, IDLE, PROBLEM }
+
+    /** What the call does with a row's device now: a short summary and a longer explanation. */
+    data class Check(val health: Health, val summary: String, val help: String)
+
+    data class Line(val device: String, val why: String?, val check: Check)
 
     private val context: Context = context.applicationContext
     private val settings = Settings(this.context)
@@ -225,8 +236,8 @@ class RouteController(context: Context) {
                 }
             }
             if (retry) continue
-            val status = Status(devices, app, choice, picked == choice,
-                side(plan.mic, routed, "input"), side(plan.headphones, routed, "output"), refused.values.toList())
+            val status = Status(devices, app, choice, picked == choice, side(plan.mic, routed, inspected, "input"),
+                side(plan.headphones, routed, inspected, "output"), refused.values.toList())
             return if (call) State.Call(status) else State.Ready(status)
         }
     }
@@ -322,9 +333,10 @@ class RouteController(context: Context) {
         val refusedHere = status.refused.filter { it.input == input }.map { it.label(context) }
         if (side.foreign) {
             val chosen = side.actual.firstOrNull()?.let { status.named(it) }
-            return Line(chosen?.label(context) ?: string(R.string.android_choice), string(R.string.why_foreign))
+            return Line(chosen?.label(context) ?: string(R.string.android_choice), string(R.string.why_foreign),
+                check(status, input, chosen))
         }
-        side.wanted?.let { return Line(it.label(context), refused(refusedHere)) }
+        side.wanted?.let { return Line(it.label(context), refused(refusedHere), check(status, input, it)) }
         val why = when {
             refusedHere.isNotEmpty() -> refused(refusedHere)
             status.choice == Settings.AUTO -> when {
@@ -335,7 +347,32 @@ class RouteController(context: Context) {
             settings.profile(status.choice)?.side(input).isNullOrEmpty() -> null
             else -> string(if (input) R.string.why_no_profile_mic else R.string.why_no_profile_headphones)
         }
-        return Line(string(R.string.android_choice), why)
+        return Line(string(R.string.android_choice), why, check(status, input, null))
+    }
+
+    // NOTE: expected is the device the row names; null means any device is right
+    private fun check(status: Status, input: Boolean, expected: Device?): Check {
+        val app = appLabel(status.app)
+        val side = status.side(input)
+        val use = side.use
+        val actual = use?.devices?.let { devices -> devices.firstOrNull { it.sameEndpoint(expected) } ?: devices.firstOrNull() }
+        fun name(device: Device) = status.named(device).label(context)
+        fun of(health: Health, summary: Int, help: Int, vararg args: Any) =
+            Check(health, string(summary, *args), string(help, *args))
+        return when {
+            side.unknown -> of(Health.IDLE, R.string.check_unknown, R.string.check_unknown_help)
+            use == null && input -> of(Health.IDLE, R.string.check_not_recording, R.string.check_not_recording_help)
+            use == null -> of(Health.IDLE, R.string.check_not_playing, R.string.check_not_playing_help)
+            use.muted && input -> of(Health.PROBLEM, R.string.check_silenced, R.string.check_silenced_help, app)
+            use.muted -> of(Health.PROBLEM, R.string.check_muted, R.string.check_muted_help)
+            actual == null -> of(Health.ACTIVE, R.string.check_in_use, R.string.check_in_use_help)
+            expected != null && !actual.sameEndpoint(expected) && input -> of(Health.PROBLEM, R.string.check_recording,
+                R.string.check_other_mic_help, name(actual), app, name(expected))
+            expected != null && !actual.sameEndpoint(expected) -> of(Health.PROBLEM, R.string.check_playing,
+                R.string.check_other_output_help, name(actual), name(expected), app)
+            input -> of(Health.ACTIVE, R.string.check_recording, R.string.check_recording_help, name(actual), app)
+            else -> of(Health.ACTIVE, R.string.check_playing, R.string.check_playing_help, name(actual))
+        }
     }
 
     private fun refused(devices: List<String>) =
@@ -381,8 +418,9 @@ class RouteController(context: Context) {
     private fun notifyListeners() = listeners.toList().forEach { it.run() }
 
     companion object {
-        private fun side(wanted: Device?, routed: Bundle, key: String) =
-            Side(wanted, Device.fromBundles(routed, key), routed.getBoolean(key + "Foreign"))
+        private fun side(wanted: Device?, routed: Bundle, inspected: Bundle, key: String) =
+            Side(wanted, Device.fromBundles(routed, key), routed.getBoolean(key + "Foreign"),
+                RouteTrial.Use.fromBundle(inspected.getBundle(key + "Use")), inspected.getBoolean(key + "Unknown"))
 
         private fun including(devices: List<Device>, device: Device?) =
             if (device == null || devices.any(device::sameEndpoint)) devices else devices + device

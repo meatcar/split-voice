@@ -2,6 +2,7 @@ package com.github.meatcar.splitvoice
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -27,12 +28,14 @@ class MainActivity : Activity() {
     private var settled: RouteController.State = RouteController.State.Setup
     private var headline = ""
     private var chipChoices = listOf<String>()
+    private var check: AlertDialog? = null
+    private var checkRow = 0
     private val listener = Runnable { render() }
 
     public override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         routes = (application as SplitVoiceApplication).routes()
-        watch = AudioWatch(this, routes::refresh)
+        watch = AudioWatch(this, true, routes::refresh)
         setContentView(R.layout.main)
         Ui.edgeToEdge(this)
 
@@ -105,7 +108,7 @@ class MainActivity : Activity() {
             renderRoute(R.id.route_mic, routes.line(call.status, true), R.string.route_mic)
             renderRoute(R.id.route_headphones, routes.line(call.status, false), R.string.route_headphones)
             renderChips(call.status.choice)
-        }
+        } else check?.dismiss()
 
         val notifications = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         findViewById<TextView>(R.id.notifications_text).text = Ui.twoLine(this, getString(R.string.notifications),
@@ -137,7 +140,22 @@ class MainActivity : Activity() {
             text = line.why
             visibility = if (line.why == null) View.GONE else View.VISIBLE
         }
-        root.contentDescription = getString(kind) + ": " + line.device + (line.why?.let { ". $it" } ?: "")
+        root.findViewById<TextView>(R.id.route_check).apply {
+            text = line.check.summary
+            compoundDrawableTintList = getColorStateList(when (line.check.health) {
+                RouteController.Health.ACTIVE -> R.color.primary
+                RouteController.Health.IDLE -> R.color.outline
+                RouteController.Health.PROBLEM -> R.color.error
+            })
+        }
+        root.contentDescription = getString(kind) + ": " + line.device + (line.why?.let { ". $it" } ?: "") +
+            ". " + line.check.summary
+        if (checkRow == row) check?.setMessage(line.check.help)
+        root.setOnClickListener {
+            checkRow = row
+            check = AlertDialog.Builder(this).setTitle(kind).setMessage(line.check.help)
+                .setPositiveButton(android.R.string.ok, null).setOnDismissListener { check = null; checkRow = 0 }.show()
+        }
     }
 
     private fun renderChips(current: String) {
@@ -190,7 +208,9 @@ class MainActivity : Activity() {
             val root = findViewById<View>(row)
             root.findViewById<TextView>(R.id.route_device).setTextColor(getColor(content))
             root.findViewById<TextView>(R.id.route_why).setTextColor(getColor(content))
+            root.findViewById<TextView>(R.id.route_check).setTextColor(getColor(content))
             root.findViewById<ImageView>(R.id.route_icon).imageTintList = getColorStateList(content)
+            root.findViewById<ImageView>(R.id.route_more).imageTintList = getColorStateList(content)
         }
     }
 

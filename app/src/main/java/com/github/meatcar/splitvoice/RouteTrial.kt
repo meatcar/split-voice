@@ -8,7 +8,8 @@ object RouteTrial {
         @Throws(Exception::class) fun mode(): Int
         @Throws(Exception::class) fun sco(): Boolean
         @Throws(Exception::class) fun devices(): List<Device>
-        @Throws(Exception::class) fun voiceApp(): String?
+        @Throws(Exception::class) fun voice(): Voice
+        @Throws(Exception::class) fun playing(): Use?
         @Throws(Exception::class) fun preferences(input: Boolean): List<Device>
         @Throws(Exception::class) fun prefer(input: Boolean, device: Device?)
     }
@@ -16,13 +17,41 @@ object RouteTrial {
     @JvmRecord
     data class Side(val owned: Device?, val actual: List<Device>, val foreign: Boolean, val refused: Boolean)
 
+    /** The devices voice chat records from or plays to now, and whether Android silences or mutes it. */
+    @JvmRecord
+    data class Use(val devices: List<Device>, val muted: Boolean) {
+        fun toBundle(): Bundle = Bundle().apply {
+            putParcelableArrayList("devices", Device.bundles(devices))
+            putBoolean("muted", muted)
+        }
+
+        companion object {
+            @JvmStatic fun fromBundle(bundle: Bundle?): Use? =
+                bundle?.let { Use(Device.fromBundles(it, "devices"), it.getBoolean("muted")) }
+        }
+    }
+
+    /** The app that records for voice chat, and what its voice chat recording uses, read from one snapshot. */
+    @JvmRecord
+    data class Voice(val app: String?, val mic: Use?)
+
     @JvmStatic fun inspect(backend: Backend, result: Bundle) {
         result.putParcelableArrayList("devices", Device.bundles(backend.devices()))
         result.putParcelableArrayList("input", Device.bundles(backend.preferences(true)))
         result.putParcelableArrayList("output", Device.bundles(backend.preferences(false)))
-        result.putInt("mode", backend.mode())
+        val mode = backend.mode()
+        result.putInt("mode", mode)
         result.putBoolean("sco", backend.sco())
-        result.putString("app", backend.voiceApp())
+        val voice = backend.voice()
+        result.putString("app", voice.app)
+        if (mode != AudioManager.MODE_IN_COMMUNICATION) return
+        result.putBundle("inputUse", voice.mic?.toBundle())
+        try {
+            result.putBundle("outputUse", backend.playing()?.toBundle())
+        } catch (unknown: Exception) {
+            // NOTE: call activity is for display only; routing must go on when a phone hides it
+            result.putBoolean("outputUnknown", true)
+        }
     }
 
     @JvmStatic fun route(backend: Backend, request: Bundle, result: Bundle) {
