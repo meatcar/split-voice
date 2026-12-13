@@ -31,9 +31,9 @@ object RouteTrial {
         }
     }
 
-    /** The app that records for voice chat, and what its voice chat recording uses, read from one snapshot. */
+    /** The voice app, its voice chat mic and the sources of all active recordings in the same snapshot. */
     @JvmRecord
-    data class Voice(val app: String?, val mic: Use?)
+    data class Voice(val app: String?, val mic: Use?, val sources: List<Int>)
 
     @JvmStatic fun inspect(backend: Backend, result: Bundle) {
         result.putParcelableArrayList("devices", Device.bundles(backend.devices()))
@@ -44,6 +44,7 @@ object RouteTrial {
         result.putBoolean("sco", backend.sco())
         val voice = backend.voice()
         result.putString("app", voice.app)
+        result.putIntegerArrayList("sources", ArrayList(voice.sources))
         if (mode != AudioManager.MODE_IN_COMMUNICATION) return
         result.putBundle("inputUse", voice.mic?.toBundle())
         try {

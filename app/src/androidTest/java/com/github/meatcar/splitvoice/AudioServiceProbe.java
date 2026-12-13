@@ -2,6 +2,7 @@ package com.github.meatcar.splitvoice;
 
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.MediaRecorder;
 import android.os.Bundle;
 
 import java.util.List;
@@ -27,6 +28,8 @@ public final class AudioServiceProbe {
         AudioServiceBackend audio = new AudioServiceBackend();
         RouteTrial.Voice voice = audio.voice();
         RouteTrial.require(expected.equals(voice.app()), "voice app lookup returned " + voice.app());
+        RouteTrial.require(voice.sources().contains(MediaRecorder.AudioSource.VOICE_COMMUNICATION),
+                "recording sources returned " + voice.sources());
         RouteTrial.Use mic = voice.mic();
         RouteTrial.require(mic != null && mic.devices().size() == 1
                 && mic.devices().get(0).type() == AudioDeviceInfo.TYPE_BUILTIN_MIC, "mic use returned " + mic);

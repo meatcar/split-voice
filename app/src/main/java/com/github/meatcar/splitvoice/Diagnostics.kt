@@ -3,6 +3,8 @@ package com.github.meatcar.splitvoice
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaRecorder.AudioSource
 import android.os.Build
 import rikka.shizuku.Shizuku
 import java.util.Locale
@@ -26,6 +28,30 @@ object Diagnostics {
         AudioDeviceInfo.TYPE_BLE_BROADCAST to "LE broadcast",
     )
 
+    private val MODES = mapOf(
+        AudioManager.MODE_NORMAL to "MODE_NORMAL",
+        AudioManager.MODE_RINGTONE to "MODE_RINGTONE",
+        AudioManager.MODE_IN_CALL to "MODE_IN_CALL",
+        AudioManager.MODE_IN_COMMUNICATION to "MODE_IN_COMMUNICATION",
+        AudioManager.MODE_CALL_SCREENING to "MODE_CALL_SCREENING",
+        AudioManager.MODE_CALL_REDIRECT to "MODE_CALL_REDIRECT",
+        AudioManager.MODE_COMMUNICATION_REDIRECT to "MODE_COMMUNICATION_REDIRECT",
+    )
+
+    private val SOURCES = mapOf(
+        AudioSource.DEFAULT to "DEFAULT",
+        AudioSource.MIC to "MIC",
+        AudioSource.VOICE_UPLINK to "VOICE_UPLINK",
+        AudioSource.VOICE_DOWNLINK to "VOICE_DOWNLINK",
+        AudioSource.VOICE_CALL to "VOICE_CALL",
+        AudioSource.CAMCORDER to "CAMCORDER",
+        AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+        AudioSource.VOICE_COMMUNICATION to "VOICE_COMMUNICATION",
+        AudioSource.REMOTE_SUBMIX to "REMOTE_SUBMIX",
+        AudioSource.UNPROCESSED to "UNPROCESSED",
+        AudioSource.VOICE_PERFORMANCE to "VOICE_PERFORMANCE",
+    )
+
     fun report(context: Context, routes: RouteController): String = buildString {
         fun add(name: String, value: String) = append(name).append(": ").append(value).append('\n')
         append("Split Voice diagnostics\n")
@@ -41,6 +67,8 @@ object Diagnostics {
             add("Routes", "not inspected")
         } else {
             val status = state.status
+            add("Audio mode", MODES[status.mode] ?: "mode ${status.mode}")
+            add("Recording sources", status.sources.joinToString { SOURCES[it] ?: "source $it" }.ifEmpty { "none" })
             add("Voice chat", (state is RouteController.State.Call).toString())
             add("Voice app", if (status.app == null) "unknown" else "detected")
             add("Using", routes.label(status.choice) + if (status.picked) " (this call)" else "")

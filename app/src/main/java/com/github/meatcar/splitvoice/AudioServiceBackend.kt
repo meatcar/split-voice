@@ -59,7 +59,7 @@ class AudioServiceBackend : RouteTrial.Backend {
         val mic = voice.firstOrNull()?.let {
             RouteTrial.Use(listOfNotNull(it.audioDevice?.let(Device::of)), it.isClientSilenced)
         }
-        return RouteTrial.Voice(app, mic)
+        return RouteTrial.Voice(app, mic, recordings.map { it.clientAudioSource })
     }
 
     // NOTE: the headphones preference covers every voice chat player; callers without MODIFY_AUDIO_ROUTING get no devices

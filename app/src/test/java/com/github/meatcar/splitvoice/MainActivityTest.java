@@ -8,6 +8,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.media.AudioManager;
+import android.media.MediaRecorder.AudioSource;
 import android.util.TypedValue;
 import android.Manifest;
 import android.view.View;
@@ -170,16 +171,46 @@ public class MainActivityTest {
         }
     }
 
+    @Test public void diagnosticsFollowPhoneCallsAndRecordingsOutsideVoiceChat() throws Exception {
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        remote.audio.mode = AudioManager.MODE_IN_CALL;
+        try (var controller = launchConnected(remote)) {
+            String report = copyDiagnostics(controller.get());
+            assertTrue(report, report.contains("Audio mode: MODE_IN_CALL"));
+            assertTrue(report, report.contains("Recording sources: none"));
+            assertTrue(report, report.contains("Voice chat: false"));
+
+            remote.audio.mode = AudioManager.MODE_NORMAL;
+            remote.audio.app = "example.assistant";
+            remote.audio.sources = List.of(AudioSource.VOICE_RECOGNITION, AudioSource.MIC, 101);
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            report = copyDiagnostics(controller.get());
+            assertTrue(report, report.contains("Audio mode: MODE_NORMAL"));
+            assertTrue(report, report.contains("Recording sources: VOICE_RECOGNITION, MIC, source 101"));
+            assertTrue(report, report.contains("Voice chat: false"));
+            assertFalse(report, report.contains("example.assistant"));
+            assertEquals(0, remote.audio.writes);
+        }
+    }
+
+    private static String copyDiagnostics(MainActivity activity) {
+        activity.findViewById(R.id.diagnostics).performClick();
+        ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+        return clipboard.getPrimaryClip().getItemAt(0).getText().toString();
+    }
+
     @Test public void diagnosticsDescribeTheSetupWithoutDeviceIdentifiers() throws Exception {
         FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI,
                 new Device(60, false, 99, "AA:BB:CC", "Secret"));
         remote.audio.mode = AudioManager.MODE_IN_COMMUNICATION;
         remote.audio.app = "com.discord";
+        remote.audio.sources = List.of(AudioSource.VOICE_COMMUNICATION);
         try (var controller = launchConnected(remote)) {
-            controller.get().findViewById(R.id.diagnostics).performClick();
-            ClipboardManager clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager.class);
-            String report = clipboard.getPrimaryClip().getItemAt(0).getText().toString();
+            String report = copyDiagnostics(controller.get());
             assertTrue(report, report.contains("Android: "));
+            assertTrue(report, report.contains("Audio mode: MODE_IN_COMMUNICATION"));
+            assertTrue(report, report.contains("Recording sources: VOICE_COMMUNICATION"));
             assertTrue(report, report.contains("Voice app: detected"));
             assertTrue(report, report.contains("Using: Automatic"));
             assertTrue(report, report.contains("Mic: set to USB device"));

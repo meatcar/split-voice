@@ -136,6 +136,8 @@ Split Voice has no internet or microphone permission.
 | Shizuku | Running, version, uid and permission |
 | State | Title and message |
 | Recovery pending | Whether a recovery record exists |
+| Audio mode | The mode Android reported at the last check, such as `MODE_IN_CALL` or `MODE_NORMAL`, even when the card says **Ready** |
+| Recording sources | The sources requested by all active recordings Android reports, such as `MIC` or `VOICE_RECOGNITION`. `none` means Android listed no recordings. Some system audio, including phone calls, may not appear. |
 | Voice chat | Whether Android is in communication mode |
 | Voice app | Whether Split Voice could tell which app is in the call |
 | Using | The choice in use |
@@ -153,5 +155,5 @@ All calls go to `IAudioService` from the shell user. Split Voice also reads the 
 | `setPreferredDevicesForStrategy`, `removePreferredDevicesForStrategy` | Voice chat output, the product strategy that serves `USAGE_VOICE_COMMUNICATION` |
 | `getPreferredDevicesForCapturePreset`, `getPreferredDevicesForStrategy` | Reading back what is set |
 | `getMode`, `isBluetoothScoOn`, `getAudioProductStrategies` | Voice chat state |
-| `getActiveRecordingConfigurations` | Which app records for voice chat, for app overrides, and which mic it records from |
+| `getActiveRecordingConfigurations` | Which app records for voice chat, which mic it uses and which recording sources to list in diagnostics |
 | `getActivePlaybackConfigurations` | Which output voice chat sound plays on, and whether it is muted |

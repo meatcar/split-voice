@@ -42,6 +42,7 @@ class RouteController(context: Context) {
     data class Status(
         val devices: List<Device>, val app: String?, val choice: String, val picked: Boolean,
         val mic: Side, val headphones: Side, val refused: List<Device>,
+        val mode: Int, val sources: List<Int>,
     ) {
         fun side(input: Boolean) = if (input) mic else headphones
         fun split() = mic.split() || headphones.split()
@@ -65,7 +66,7 @@ class RouteController(context: Context) {
     private val connectionTimeout = Runnable { connectionTimedOut() }
     private val arguments = Shizuku.UserServiceArgs(
         ComponentName("com.github.meatcar.splitvoice", RouteService::class.java.name))
-        .daemon(false).processNameSuffix("routes").debuggable(false).version(2)
+        .daemon(false).processNameSuffix("routes").debuggable(false).version(3)
     private var service: IRouteService? = null
     private var busy = false
     private var dirty = false
@@ -199,7 +200,8 @@ class RouteController(context: Context) {
 
     private fun reconcile(remote: IRouteService): State.Inspected {
         val inspected = require(remote.inspect())
-        val call = inspected.getInt("mode") == AudioManager.MODE_IN_COMMUNICATION
+        val mode = inspected.getInt("mode")
+        val call = mode == AudioManager.MODE_IN_COMMUNICATION
         val devices = Device.fromBundles(inspected, "devices")
         val picked = if (call) pick else null
         if (!call) {
@@ -237,7 +239,8 @@ class RouteController(context: Context) {
             }
             if (retry) continue
             val status = Status(devices, app, choice, picked == choice, side(plan.mic, routed, inspected, "input"),
-                side(plan.headphones, routed, inspected, "output"), refused.values.toList())
+                side(plan.headphones, routed, inspected, "output"), refused.values.toList(),
+                mode, inspected.getIntegerArrayList("sources").orEmpty())
             return if (call) State.Call(status) else State.Ready(status)
         }
     }

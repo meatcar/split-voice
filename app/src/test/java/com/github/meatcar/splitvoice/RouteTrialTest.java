@@ -16,6 +16,7 @@ public class RouteTrialTest {
         int mode = AudioManager.MODE_IN_COMMUNICATION;
         final List<Device> devices = new ArrayList<>();
         String app;
+        List<Integer> sources = List.of();
         RouteTrial.Use micUse;
         RouteTrial.Use outputUse;
         boolean hidesPlayers;
@@ -28,7 +29,7 @@ public class RouteTrialTest {
         @Override public int mode() { return mode; }
         @Override public boolean sco() { return false; }
         @Override public List<Device> devices() { return devices; }
-        @Override public RouteTrial.Voice voice() { return new RouteTrial.Voice(app, micUse); }
+        @Override public RouteTrial.Voice voice() { return new RouteTrial.Voice(app, micUse, sources); }
         @Override public RouteTrial.Use playing() throws NoSuchMethodException {
             if (hidesPlayers) throw new NoSuchMethodException("getPlayerState");
             return outputUse;

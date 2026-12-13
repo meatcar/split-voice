@@ -7,8 +7,9 @@ accounts, no ads and no crash reporting.
   anything off the phone. Links to Shizuku, the documentation and GitHub issues open in
   your browser.
 - **Audio:** it does not record audio and does not request microphone permission.
-  It only asks Android which audio devices are connected and which ones a voice chat
-  uses and whether Android mutes it, and sets which input and output Android prefers.
+  It reads Android's audio mode, active recording sources and connected devices.
+  It checks which devices a voice chat uses and whether Android mutes it, and sets
+  which input and output Android prefers.
 - **Local data:** it keeps on the phone your profiles, with the name and
   Bluetooth address of each device you add; the apps you set a choice for or used
   for voice chat; and a recovery record of the devices it set during a call, deleted
@@ -20,8 +21,9 @@ accounts, no ads and no crash reporting.
   choice is on.
 - **Diagnostics:** **Copy diagnostics** puts a text summary on your clipboard
   only when you tap it. It lists the app and Android versions, phone model, Shizuku
-  status, route state and audio device types. It never includes device addresses,
-  device names or app names. Review it before you paste it into a bug report.
+  status, route state, audio mode, recording sources and audio device types. It never
+  includes device addresses, device names or app names. Review it before you paste
+  it into a bug report.
 
 This document describes the app in this repository. Changes to it are visible in the
 commit history.

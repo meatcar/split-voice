@@ -55,7 +55,7 @@ Uninstalling during a call can leave that call's devices set, with nothing left 
 
 ## Report a problem
 
-1. Reproduce the problem, so the screen shows it.
+1. Reproduce the problem. If Split Voice stays **Ready**, keep the call or voice session active while you copy diagnostics. Use split screen if switching apps stops the session.
 2. Tap **Copy diagnostics**. It leaves out device names, addresses and app names.
 3. Tap **Report a problem**, choose a template and paste the diagnostics.
 
