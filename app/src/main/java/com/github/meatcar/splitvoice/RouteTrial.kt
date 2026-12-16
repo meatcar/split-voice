@@ -1,17 +1,30 @@
 package com.github.meatcar.splitvoice
 
 import android.media.AudioManager
+import android.media.MediaRecorder.AudioSource
 import android.os.Bundle
 
 object RouteTrial {
+    enum class Target(val key: String, val preset: Int?) {
+        VOICE("input", AudioSource.VOICE_COMMUNICATION),
+        OUTPUT("output", null),
+        MIC("mic", AudioSource.MIC),
+        RECOGNITION("recognition", AudioSource.VOICE_RECOGNITION),
+        CAMERA("camera", AudioSource.CAMCORDER),
+        RAW("raw", AudioSource.UNPROCESSED),
+        PERFORMANCE("performance", AudioSource.VOICE_PERFORMANCE);
+
+        val extra get() = this != VOICE && this != OUTPUT
+    }
+
     interface Backend {
         @Throws(Exception::class) fun mode(): Int
         @Throws(Exception::class) fun sco(): Boolean
         @Throws(Exception::class) fun devices(): List<Device>
-        @Throws(Exception::class) fun voice(): Voice
+        @Throws(Exception::class) fun voice(includeInputs: Boolean): Voice
         @Throws(Exception::class) fun playing(): Use?
-        @Throws(Exception::class) fun preferences(input: Boolean): List<Device>
-        @Throws(Exception::class) fun prefer(input: Boolean, device: Device?)
+        @Throws(Exception::class) fun preferences(target: Target): List<Device>
+        @Throws(Exception::class) fun prefer(target: Target, device: Device?)
     }
 
     @JvmRecord
@@ -31,20 +44,32 @@ object RouteTrial {
         }
     }
 
-    /** The voice app, its voice chat mic and the sources of all active recordings in the same snapshot. */
     @JvmRecord
-    data class Voice(val app: String?, val mic: Use?, val sources: List<Int>)
+    data class Recording(val source: Int, val type: Int?, val silenced: Boolean)
 
-    @JvmStatic fun inspect(backend: Backend, result: Bundle) {
+    @JvmRecord
+    data class Voice(val app: String?, val mic: Use?, val recordings: List<Recording>)
+
+    @JvmStatic fun inspect(backend: Backend, result: Bundle, recordings: Boolean) {
         result.putParcelableArrayList("devices", Device.bundles(backend.devices()))
-        result.putParcelableArrayList("input", Device.bundles(backend.preferences(true)))
-        result.putParcelableArrayList("output", Device.bundles(backend.preferences(false)))
+        for (target in Target.entries) {
+            if (target.extra && !recordings) continue
+            try {
+                result.putParcelableArrayList(target.key, Device.bundles(backend.preferences(target)))
+            } catch (unsupported: IllegalStateException) {
+                if (!target.extra) throw unsupported
+                // NOTE: omit unreadable presets so the controller keeps their recovery records.
+            }
+        }
         val mode = backend.mode()
         result.putInt("mode", mode)
         result.putBoolean("sco", backend.sco())
-        val voice = backend.voice()
+        val voice = backend.voice(recordings)
         result.putString("app", voice.app)
-        result.putIntegerArrayList("sources", ArrayList(voice.sources))
+        result.putIntegerArrayList("sources", voice.recordings.mapTo(ArrayList()) { it.source })
+        if (recordings && voice.recordings.isNotEmpty()) {
+            result.putString("recording", voice.recordings.joinToString("; ", transform = Diagnostics::recording))
+        }
         if (mode != AudioManager.MODE_IN_COMMUNICATION) return
         result.putBundle("inputUse", voice.mic?.toBundle())
         try {
@@ -56,9 +81,17 @@ object RouteTrial {
     }
 
     @JvmStatic fun route(backend: Backend, request: Bundle, result: Bundle) {
-        for (side in listOf("input", "output")) {
-            val outcome = route(backend, side == "input", Device.fromBundles(request, side + "Expected"),
-                Device.fromBundle(request.getBundle(side + "Wanted")))
+        val connected = if (request.getBoolean("recordings")) backend.devices() else null
+        for (target in Target.entries) {
+            val side = target.key
+            if (!request.containsKey(side + "Expected")) continue
+            val wanted = Device.fromBundle(request.getBundle(side + "Wanted"))
+            val outcome = try {
+                route(backend, target, Device.fromBundles(request, side + "Expected"), wanted, connected)
+            } catch (unsupported: IllegalStateException) {
+                if (!target.extra) throw unsupported
+                continue
+            }
             result.putBundle(side + "Owned", outcome.owned?.toBundle())
             result.putParcelableArrayList(side, Device.bundles(outcome.actual))
             result.putBoolean(side + "Foreign", outcome.foreign)
@@ -67,18 +100,27 @@ object RouteTrial {
     }
 
     // NOTE: compare-and-set; a preference that is neither ours nor empty belongs to another app
-    @JvmStatic fun route(backend: Backend, input: Boolean, expected: List<Device>, wanted: Device?): Side {
-        val target = wanted.takeIf { backend.mode() == AudioManager.MODE_IN_COMMUNICATION }
-        val current = backend.preferences(input)
+    @JvmStatic @JvmOverloads fun route(backend: Backend, route: Target, expected: List<Device>, wanted: Device?,
+                                       recordingDevices: List<Device>? = null): Side {
+        val target = wanted?.takeIf {
+            when {
+                recordingDevices == null -> !route.extra && backend.mode() == AudioManager.MODE_IN_COMMUNICATION
+                !Routing.hasBluetooth(recordingDevices) || recordingDevices.none(it::sameEndpoint) -> false
+                route == Target.OUTPUT -> backend.mode() == AudioManager.MODE_IN_COMMUNICATION &&
+                    recordingDevices.any { device -> device.input && device.type in Device.EXTERNAL_MICS }
+                else -> it.input && it.type in Device.EXTERNAL_MICS
+            }
+        }
+        val current = backend.preferences(route)
         val ours = expected.any { holds(current, it) }
         if (holds(current, target)) return Side(if (ours) target else null, current, foreign = false, refused = false)
         if (current.isNotEmpty() && !ours) return Side(null, current, foreign = true, refused = false)
         try {
-            backend.prefer(input, target)
+            backend.prefer(route, target)
         } catch (refused: IllegalStateException) {
             // NOTE: audio policy rejects some devices outright; the readback below decides
         }
-        val after = backend.preferences(input)
+        val after = backend.preferences(route)
         val owned = after.singleOrNull()?.takeIf { it.sameEndpoint(target) || expected.any(it::sameEndpoint) }
         return Side(owned, after, foreign = false, refused = !holds(after, target))
     }

@@ -48,6 +48,24 @@ public class AdvancedActivityTest {
         }
     }
 
+    @Test public void automaticRecordingsIsOptInAndReversible() throws Exception {
+        connect(PHONE_MIC, SPEAKER, JABRA, DJI);
+        try (var controller = Robolectric.buildActivity(AdvancedActivity.class).setup()) {
+            var toggle = controller.get().findViewById(android.R.id.toggle);
+            assertNotNull(toggle);
+            assertFalse(settings.getAutomaticRecordings());
+            toggle.performClick();
+            FakeRouteService.awaitIdle(routes());
+            assertTrue(routes().pending());
+            controller.recreate();
+            assertTrue(settings.getAutomaticRecordings());
+            Screens.capture(controller.get(), "advanced-recordings");
+            controller.get().findViewById(android.R.id.toggle).performClick();
+            FakeRouteService.awaitIdle(routes());
+            assertFalse(routes().pending());
+        }
+    }
+
     @Test public void overridesAndSeenAppsAreListedWithTheirChoice() throws Exception {
         Profile walking = settings.create("Walking");
         settings.save(walking.withSide(true, List.of(saved(DJI), saved(JABRA_MIC))).withSide(false, List.of(saved(JABRA))));

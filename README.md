@@ -38,7 +38,7 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`. See [CONTRIBUTING.md]
 
 ## Disclaimer
 
-Split Voice uses hidden Android audio APIs and changes system-wide routing during voice chats. Results vary by phone and Android version. End any voice chat before you uninstall it. Report what works for you in a [compatibility report](https://github.com/meatcar/split-voice/issues/new?template=compatibility.yml).
+Split Voice uses hidden Android audio APIs and changes system-wide routing during voice chats. You can also [try a default mic for all recordings](docs/how-to.md#try-a-default-mic-for-all-recordings) with Bluetooth headphones. Results vary by phone and Android version. [Clear preferences before uninstalling](docs/how-to.md#uninstall-safely). Report what works for you in a [compatibility report](https://github.com/meatcar/split-voice/issues/new?template=compatibility.yml).
 
 ## Credits and license
 

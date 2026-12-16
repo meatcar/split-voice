@@ -50,7 +50,7 @@ class AudioServiceBackend : RouteTrial.Backend {
             .invoke(null, AudioManager.GET_DEVICES_ALL) as Array<*>).map { Device.of(it as AudioDeviceInfo) }
 
     // NOTE: hidden getter; callers without MODIFY_AUDIO_ROUTING get empty names
-    override fun voice(): RouteTrial.Voice {
+    override fun voice(includeInputs: Boolean): RouteTrial.Voice {
         val recordings = (call("getActiveRecordingConfigurations", NONE) as List<*>)
             .filterIsInstance<AudioRecordingConfiguration>()
         val voice = recordings.filter { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
@@ -59,7 +59,9 @@ class AudioServiceBackend : RouteTrial.Backend {
         val mic = voice.firstOrNull()?.let {
             RouteTrial.Use(listOfNotNull(it.audioDevice?.let(Device::of)), it.isClientSilenced)
         }
-        return RouteTrial.Voice(app, mic, recordings.map { it.clientAudioSource })
+        return RouteTrial.Voice(app, mic, recordings.map {
+            RouteTrial.Recording(it.clientAudioSource, if (includeInputs) it.audioDevice?.type else null, it.isClientSilenced)
+        })
     }
 
     // NOTE: the headphones preference covers every voice chat player; callers without MODIFY_AUDIO_ROUTING get no devices
@@ -83,36 +85,35 @@ class AudioServiceBackend : RouteTrial.Backend {
         throw IllegalStateException("AudioService rejected $method", e.cause)
     }
 
-    private fun target(input: Boolean) = if (input) CAPTURE_PRESET_VOICE_COMMUNICATION else voiceStrategy
-
-    override fun preferences(input: Boolean): List<Device> =
-        (call(if (input) "getPreferredDevicesForCapturePreset" else "getPreferredDevicesForStrategy", TARGET,
-            target(input)) as List<*>).filterNotNull().map { device ->
+    override fun preferences(target: RouteTrial.Target): List<Device> =
+        (call(if (target.preset != null) "getPreferredDevicesForCapturePreset" else "getPreferredDevicesForStrategy",
+            TARGET, target.preset ?: voiceStrategy) as List<*>).filterNotNull().map { device ->
             val type = device.javaClass
             Device(0, type.getMethod("getRole").invoke(device) as Int == ROLE_INPUT,
                 type.getMethod("getType").invoke(device) as Int,
                 (type.getMethod("getAddress").invoke(device) as String?).orEmpty(), "")
         }
 
-    override fun prefer(input: Boolean, device: Device?) {
+    override fun prefer(target: RouteTrial.Target, device: Device?) {
+        val input = target.preset != null
+        val id = target.preset ?: voiceStrategy
         val method: String
         val result: Int
         if (device == null) {
-            if (preferences(input).isEmpty()) return
+            if (preferences(target).isEmpty()) return
             method = if (input) "clearPreferredDevicesForCapturePreset" else "removePreferredDevicesForStrategy"
-            result = call(method, TARGET, target(input)) as Int
+            result = call(method, TARGET, id) as Int
         } else {
             val attributes = Class.forName("android.media.AudioDeviceAttributes")
                 .getConstructor(Int::class.java, Int::class.java, String::class.java)
                 .newInstance(if (input) ROLE_INPUT else ROLE_OUTPUT, device.type, device.address)
             method = if (input) "setPreferredDevicesForCapturePreset" else "setPreferredDevicesForStrategy"
-            result = call(method, TARGET_DEVICES, target(input), listOf(attributes)) as Int
+            result = call(method, TARGET_DEVICES, id, listOf(attributes)) as Int
         }
         check(result == 0) { "$method returned $result" }
     }
 
     private companion object {
-        const val CAPTURE_PRESET_VOICE_COMMUNICATION = MediaRecorder.AudioSource.VOICE_COMMUNICATION
         const val ROLE_INPUT = 1
         const val ROLE_OUTPUT = 2
         const val PLAYER_STATE_STARTED = 2

@@ -7,7 +7,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.MediaRecorder.AudioSource;
 import android.os.Bundle;
+import com.github.meatcar.splitvoice.RouteTrial.Target;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -66,13 +68,13 @@ public class RouteControllerTest {
         audio.micUse = new RouteTrial.Use(List.of(DJI), false);
         audio.mode = AudioManager.MODE_NORMAL;
         Bundle idle = new Bundle();
-        RouteTrial.inspect(audio, idle);
+        RouteTrial.inspect(audio, idle, false);
         assertFalse(idle.containsKey("inputUse"));
         assertFalse(idle.containsKey("outputUnknown"));
 
         audio.mode = AudioManager.MODE_IN_COMMUNICATION;
         Bundle call = new Bundle();
-        RouteTrial.inspect(audio, call);
+        RouteTrial.inspect(audio, call, false);
         assertTrue(call.getBoolean("outputUnknown"));
         assertTrue(RouteTrial.Use.fromBundle(call.getBundle("inputUse")).devices().get(0).sameEndpoint(DJI));
     }
@@ -153,6 +155,95 @@ public class RouteControllerTest {
         assertTrue(remote.audio.input.isEmpty());
         assertTrue(remote.audio.output.isEmpty());
         assertFalse(routes.pending());
+    }
+
+    @Test public void experimentalAutomaticFollowsBothDevicesBeforeRecordingAndLeavesPlaybackAlone() throws Exception {
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA_MIC, JABRA, DJI);
+        RouteController routes = connect(remote);
+        assertEquals(0, remote.audio.writes);
+        settings.setAutomaticRecordings(true);
+        FakeRouteService.awaitIdle(routes);
+        assertEquals(6, remote.audio.writes);
+        assertEquals(java.util.Set.of(AudioSource.MIC, AudioSource.CAMCORDER, AudioSource.VOICE_RECOGNITION,
+                AudioSource.UNPROCESSED, AudioSource.VOICE_PERFORMANCE), remote.audio.other.keySet().stream()
+                .map(Target::getPreset).collect(java.util.stream.Collectors.toSet()));
+        for (var devices : remote.audio.other.values()) assertTrue(RouteTrial.holds(devices, DJI));
+        assertTrue(RouteTrial.holds(remote.audio.input, DJI));
+        assertTrue(remote.audio.output.isEmpty());
+        assertTrue(routes.pending());
+
+        remote.audio.devices.remove(JABRA);
+        refresh(routes);
+        assertEquals(12, remote.audio.writes);
+        assertFalse(routes.pending());
+        remote.audio.devices.add(new Device(45, false, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "33:44", "Classic"));
+        refresh(routes);
+        assertEquals(18, remote.audio.writes);
+        remote.audio.devices.remove(DJI);
+        refresh(routes);
+        assertEquals(24, remote.audio.writes);
+        assertFalse(routes.pending());
+    }
+
+    @Test public void unplugBetweenInspectionAndWritePreventsBothSidesOfTheSplit() throws Exception {
+        settings.setAutomaticRecordings(true);
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        call(remote, "com.chat");
+        remote.beforeRoute = () -> {
+            if (remote.audio.devices.remove(DJI)) {
+                assertTrue(journal.getString("recognition", "").contains(DJI.address()));
+            }
+        };
+        RouteController routes = connect(remote);
+        assertEquals(0, remote.audio.writes);
+        assertFalse(routes.pending());
+    }
+
+    @Test public void experimentalMicRespectsCallChoicesAndResumesAfterHangup() throws Exception {
+        settings.setAutomaticRecordings(true);
+        settings.setOverride("com.chat", Settings.OFF);
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        RouteController routes = connect(remote);
+        call(remote, "com.chat");
+        refresh(routes);
+        assertFalse(routes.pending());
+        assertEquals("Off", routes.headline());
+        for (var devices : remote.audio.other.values()) assertTrue(devices.isEmpty());
+        routes.pickForCall(Settings.AUTO);
+        FakeRouteService.awaitIdle(routes);
+        assertTrue(RouteTrial.holds(remote.audio.output, JABRA));
+        hangUp(remote);
+        refresh(routes);
+        assertTrue(remote.audio.output.isEmpty());
+        assertTrue(RouteTrial.holds(remote.audio.input, DJI));
+        settings.setAllApps(Settings.OFF);
+        FakeRouteService.awaitIdle(routes);
+        assertFalse(routes.pending());
+        for (var devices : remote.audio.other.values()) assertTrue(devices.isEmpty());
+    }
+
+    @Test public void failedCleanupOfOnePresetSurvivesRestartWithoutClaimingOtherAppsMics() throws Exception {
+        settings.setAutomaticRecordings(true);
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        remote.audio.devicesFor(Target.CAMERA).add(DJI);
+        remote.audio.devicesFor(Target.RAW).add(PHONE_MIC);
+        remote.audio.rejected = Target.PERFORMANCE;
+        RouteController routes = connect(remote);
+        assertTrue(RouteTrial.holds(remote.audio.devicesFor(Target.RECOGNITION), DJI));
+        assertTrue(remote.audio.devicesFor(Target.PERFORMANCE).isEmpty());
+        remote.audio.unsupported = Target.RECOGNITION;
+        settings.setAutomaticRecordings(false);
+        FakeRouteService.awaitIdle(routes);
+        assertTrue(routes.pending());
+        assertEquals(RouteController.State.Error.INSTANCE, routes.state());
+        assertTrue(remote.audio.input.isEmpty());
+        assertTrue(remote.audio.devicesFor(Target.MIC).isEmpty());
+        remote.audio.unsupported = null;
+        RouteController restarted = connect(remote);
+        assertFalse(restarted.pending());
+        assertTrue(remote.audio.devicesFor(Target.RECOGNITION).isEmpty());
+        assertTrue(RouteTrial.holds(remote.audio.devicesFor(Target.CAMERA), DJI));
+        assertTrue(RouteTrial.holds(remote.audio.devicesFor(Target.RAW), PHONE_MIC));
     }
 
     @Test public void withoutAnExternalMicAutomaticChangesNothing() throws Exception {

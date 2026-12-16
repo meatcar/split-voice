@@ -29,7 +29,7 @@ class RouteService : IRouteService.Stub() {
         return result
     }
 
-    override fun inspect(): Bundle = execute { RouteTrial.inspect(backend, it) }
+    override fun inspect(recordings: Boolean): Bundle = execute { RouteTrial.inspect(backend, it, recordings) }
     override fun route(request: Bundle): Bundle = execute { RouteTrial.route(backend, request, it) }
     override fun destroy() = exitProcess(0)
 

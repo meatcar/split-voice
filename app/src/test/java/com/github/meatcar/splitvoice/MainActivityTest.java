@@ -97,6 +97,47 @@ public class MainActivityTest {
         }
     }
 
+    @Test public void experimentalAutomaticShowsThePreferredMicBeforeRecording() throws Exception {
+        routes().settings().setAutomaticRecordings(true);
+        FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA, DJI);
+        try (var controller = launchConnected(remote)) {
+            MainActivity activity = controller.get();
+            assertTrue(text(activity, R.id.status).contains("DJI Mic"));
+            assertEquals(View.GONE, activity.findViewById(R.id.chips_scroll).getVisibility());
+            capture(activity, "recordings");
+            remote.audio.devicesFor(RouteTrial.Target.CAMERA).clear();
+            remote.audio.rejected = RouteTrial.Target.CAMERA;
+            remote.audio.sources = List.of(AudioSource.VOICE_RECOGNITION);
+            remote.audio.micUse = new RouteTrial.Use(List.of(PHONE_MIC), true);
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            assertTrue(text(activity, R.id.status).contains("5 of 6"));
+            capture(activity, "recordings-partial");
+            remote.audio.sources = List.of();
+            remote.audio.micUse = null;
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            String report = copyDiagnostics(activity);
+            assertTrue(report, report.contains("CAMCORDER: not kept: USB device"));
+            assertTrue(report, report.contains("VOICE_RECOGNITION: set to USB device"));
+            assertTrue(report, report.contains("Last recording: VOICE_RECOGNITION, built-in mic, silenced"));
+            assertFalse(report, report.contains(DJI.name()));
+            remote.audio.devices.remove(JABRA);
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            assertTrue(text(activity, R.id.status).contains("Bluetooth"));
+            capture(activity, "recordings-waiting");
+            remote.audio.devices.add(JABRA);
+            routes().refresh();
+            FakeRouteService.awaitIdle(routes());
+            remote.audio.rejected = RouteTrial.Target.RECOGNITION;
+            routes().settings().setAutomaticRecordings(false);
+            FakeRouteService.awaitIdle(routes());
+            assertTrue(text(activity, R.id.status).contains("restore"));
+            capture(activity, "recordings-restore");
+        }
+    }
+
     @Test public void callScreenShowsEachRouteAndSwitchesForThisCall() throws Exception {
         FakeRouteService remote = new FakeRouteService(PHONE_MIC, SPEAKER, JABRA_MIC, JABRA, DJI);
         remote.audio.mode = AudioManager.MODE_IN_COMMUNICATION;

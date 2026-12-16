@@ -12,6 +12,15 @@ During a voice chat, pick another choice. It lasts until the call ends.
 
 **Off** gives this call back to Android.
 
+## Try a default mic for all recordings
+
+1. In **Advanced**, set **All apps** to **Automatic**. Turn on **All recordings (experimental)**.
+2. Connect Bluetooth headphones and a USB or wired mic. Check that **Ready** names the preferred mic.
+3. Try keyboard dictation and a voice note. Keep the phone away from the mic so you can tell which one picked up your voice. Check playback separately.
+4. Tap **Copy diagnostics** after each test. Compare the preference for the recording type with **Last recording**, the input Android reported. A very short recording may not appear.
+
+Disconnect either device to give the mic back to Android. Turn the switch off to return to voice chats only, including voice chats without Bluetooth headphones.
+
 ## Make a profile
 
 Use a profile when Automatic picks the wrong devices, such as when you want your headphones' own mic while walking.
@@ -48,10 +57,11 @@ If the phone restarted during a call, the card says **Restore needed** until Shi
 
 ## Uninstall safely
 
-1. End any voice chat, so the card does not say **Restore needed**.
-2. Uninstall Split Voice.
+1. End any voice chat and disconnect your external mic.
+2. Open Split Voice with Shizuku running. Check **Copy diagnostics** for `Recovery pending: false`.
+3. Uninstall Split Voice.
 
-Uninstalling during a call can leave that call's devices set, with nothing left to clear them.
+Uninstalling while a preference is active can leave it set, with nothing left to clear it.
 
 ## Report a problem
 
@@ -63,7 +73,7 @@ Use the compatibility template to report a phone, mic or headphones that work or
 
 ## Check a phone with adb
 
-This checks that the phone's hidden audio calls still work the way Split Voice expects. CI runs the same check on emulators. It routes the phone's own mic and speaker during a pretend voice chat, clears them again, and records and plays a second of audio to check that Split Voice can tell which app is in a voice chat and which devices it uses.
+This checks that the phone's hidden audio calls still work the way Split Voice expects. CI runs the same check on emulators. It sets and clears the phone's own mic for each of the six recording types and the speaker for voice chat. It records and plays a second of audio to check that Split Voice can tell which app is in a voice chat and which devices it uses.
 
 1. [Uninstall Split Voice](#uninstall-safely). The test installs a development build with a different signing key.
 2. End any voice chat.

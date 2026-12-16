@@ -61,7 +61,11 @@ wireless debugging so USB stays free for the mic.
    strategy.
 8. Stop Shizuku during a call, hang up, start Shizuku and open the app. The card goes
    from **Restore needed** to **Ready**.
-9. Add the result to `docs/compatibility.md`.
+9. Turn on **All recordings (experimental)** with **All apps** set to **Automatic**.
+   Test dictation and a voice note. Check **Last recording** against the preferred mic.
+   Disconnect the headphones and check `Recovery pending: false`. Reconnect, turn
+   the experiment off and check again.
+10. Add the result to `docs/compatibility.md`.
 
 User-facing text lives in `strings.xml`, so translations can be added. Messages built
 inside `RouteService` and `RouteTrial` run in Shizuku's shell process, which has no
@@ -70,7 +74,9 @@ app resources. They stay English until they carry message codes.
 Preserve these constraints:
 
 - Save the recovery record before sending any route request.
-- Set at most one preferred device per side, and only in communication mode.
+- Set at most one preferred device per capture preset or output strategy. Outside
+  communication mode only the opt-in experiment may set mic preferences, and only
+  with Bluetooth headphones and an external mic connected.
 - Change a preference only when it is empty or one Split Voice set. Leave others'.
 - Read back every write. Treat a device Android did not keep as refused.
 - Keep recovery data through failure, process death and device loss.

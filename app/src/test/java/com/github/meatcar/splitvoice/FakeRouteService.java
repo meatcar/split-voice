@@ -28,10 +28,10 @@ final class FakeRouteService extends IRouteService.Stub {
 
     @Override public void destroy() { fail("Unexpected service destruction"); }
 
-    @Override public Bundle inspect() throws RemoteException {
+    @Override public Bundle inspect(boolean recordings) throws RemoteException {
         if (dead) throw new RemoteException("Service died");
         Bundle result = new Bundle();
-        try { RouteTrial.inspect(audio, result); }
+        try { RouteTrial.inspect(audio, result, recordings); }
         catch (Exception e) { throw new AssertionError(e); }
         result.putBoolean("ok", true);
         return result;

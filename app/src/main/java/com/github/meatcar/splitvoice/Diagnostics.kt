@@ -52,6 +52,12 @@ object Diagnostics {
         AudioSource.VOICE_PERFORMANCE to "VOICE_PERFORMANCE",
     )
 
+    fun recording(input: RouteTrial.Recording): String {
+        val source = SOURCES[input.source] ?: "source ${input.source}"
+        val device = input.type?.let(::type) ?: "unknown input"
+        return "$source, $device" + if (input.silenced) ", silenced" else ", not silenced"
+    }
+
     fun report(context: Context, routes: RouteController): String = buildString {
         fun add(name: String, value: String) = append(name).append(": ").append(value).append('\n')
         append("Split Voice diagnostics\n")
@@ -73,6 +79,12 @@ object Diagnostics {
             add("Voice app", if (status.app == null) "unknown" else "detected")
             add("Using", routes.label(status.choice) + if (status.picked) " (this call)" else "")
             add("Mic", side(status.mic))
+            if (status.presets.isNotEmpty()) {
+                for ((target, preference) in status.presets) {
+                    add(SOURCES.getValue(checkNotNull(target.preset)), preference?.let(::side) ?: "unavailable")
+                }
+                add("Last recording", status.lastRecording ?: "none observed")
+            }
             add("Headphones", side(status.headphones))
             add("Refused", types(status.refused))
             add("Inputs", types(status.devices.filter { it.input }))

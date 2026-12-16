@@ -21,6 +21,10 @@ class Settings(context: Context) {
 
     fun setAllApps(choice: String) = prefs.edit().putString("all", choice).apply()
 
+    var automaticRecordings: Boolean
+        get() = prefs.getBoolean("automaticRecordings", false)
+        set(value) = prefs.edit().putBoolean("automaticRecordings", value).apply()
+
     fun overrides(): Map<String, String> {
         val json = obj("overrides")
         return json.keys().asSequence().map { it to json.optString(it) }.filter { valid(it.second) }.toMap()

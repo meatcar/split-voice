@@ -6,7 +6,7 @@
 | --- | --- |
 | Android | 16 or 17 (API 36 or 37) |
 | Shizuku | Started with wireless debugging or adb (shell user, uid 2000). Root is refused. |
-| Voice chat | Split Voice changes routing only while Android is in communication mode (`MODE_IN_COMMUNICATION`) |
+| Voice chat | Android is in communication mode (`MODE_IN_COMMUNICATION`). Only the experimental mic setting works outside this mode. |
 
 ## Choices
 
@@ -33,10 +33,16 @@ When no listed device is connected, Android chooses for that side. A deleted pro
 
 Profiles find a saved device again by Bluetooth address, by product name for USB and wired devices, and by type for the phone's own devices.
 
+## All recordings (experimental)
+
+This switch appears under **Advanced › All apps** when **Automatic** is selected. It starts off. When on, Automatic requires both a USB or wired mic and a Bluetooth output (LE Audio headset, hearing aid, SCO or A2DP). Android can also report a Bluetooth speaker as A2DP. The newest external mic becomes the preferred input before recording starts. Only voice chats get a playback preference, for a connected Bluetooth call output.
+
+Choosing a profile or **Off** for a voice chat suspends the experiment until hangup. Changing **All apps** away from **Automatic** suspends it until you switch back. Outside voice chats the preferences apply system-wide. Individual apps and phone hardware can still choose a different mic. Cellular calls and always-on wake words are not guaranteed.
+
 ## Rules
 
-- Split Voice sets one preferred mic and one preferred output for voice chat, never more.
-- It changes routing only during a voice chat. When the call ends, it clears what it set.
+- Split Voice sets at most one preferred mic per recording type and one preferred voice chat output.
+- By default it clears its preferences after a voice chat. With the experiment on, mic preferences last until either device disconnects or the experiment stops.
 - It never replaces a preference another app or tool set. The device row then says *Chosen by another app*.
 - If Android refuses a device, Split Voice tries the next one in the list and skips that device until the call ends.
 - Before every change, it saves a recovery record of what it will set.
@@ -49,7 +55,7 @@ Profiles find a saved device again by Bluetooth address, by product name for USB
 | Working… | Connecting or reading audio state |
 | Restore needed | A recovery record exists and Split Voice is not connected to Shizuku. Start Shizuku. |
 | Can't check audio | Connected, but the last check failed. The message says why. |
-| Ready | No voice chat. Split Voice steps in when one starts. |
+| Ready | No voice chat. With the experiment on, the card asks for both devices, names the preferred mic, or shows how many recording types accepted it. |
 | Off | Everything is off, or this call uses **Off** |
 | Split | A voice chat uses at least one device Split Voice chose. When Android does not say which device a side uses, a held choice counts. |
 | Not split | A voice chat, but no chosen device is connected or allowed, or the voice app uses other devices |
@@ -92,7 +98,7 @@ Split Voice keeps a notification while any choice is on or a restore is pending.
 | Message | What to do |
 | --- | --- |
 | Start Shizuku to continue. | Start Shizuku with wireless debugging. It stops after every restart. |
-| Start Shizuku. Split Voice then restores normal audio by itself. | A call was routed when Shizuku stopped. Start Shizuku. |
+| Start Shizuku. Split Voice then restores normal audio by itself. | Split Voice had active preferences when Shizuku stopped. Start Shizuku. |
 | Tap Connect, then allow Split Voice in Shizuku. | Tap **Connect** and allow access in the Shizuku prompt. |
 | Shizuku access denied. Tap Connect to ask again. | Tap **Connect** and allow. You can also allow it in the Shizuku app. |
 | Shizuku is running as root. Restart it with wireless debugging. | Split Voice only runs as the shell user. |
@@ -101,6 +107,7 @@ Split Voice keeps a notification while any choice is on or a restore is pending.
 | Cannot connect to Shizuku (…). | Restart Shizuku. If it repeats, report it with diagnostics. |
 | Lost the connection to Shizuku. Start it again. | Start Shizuku. |
 | Cannot save the recovery record, so nothing changed. | Free some storage. |
+| Could not restore all audio settings. Reopen Split Voice to try again. | Android refused a reset or could not confirm it. Reopen the app with Shizuku running before uninstalling. |
 | Shizuku gave no answer. Audio state unknown. / Cannot read audio routing. | Restart Shizuku. |
 | This Android version rejected the routing call (…). Send diagnostics. | The hidden API changed on this phone. Report it with diagnostics. |
 
@@ -109,12 +116,13 @@ Split Voice keeps a notification while any choice is on or a restore is pending.
 | Setting | Default | Stored in `settings` as |
 | --- | --- | --- |
 | All apps | Automatic | `all` |
+| All recordings (experimental) | Off | `automaticRecordings` |
 | Profiles | None | `profiles` |
 | App overrides | None | `overrides` |
 | Apps seen in a voice chat | None | `seen` |
 | Quick Settings tile added | No | `tile` |
 
-The recovery record is `routing-recovery`: `input` and `output`, each a list of devices. App data is excluded from backups.
+The recovery record is `routing-recovery`. It stores a device list for each preference Split Voice needs to restore: `input` and `output` for voice chat, and `mic`, `camera`, `recognition`, `raw` and `performance` for the experiment. App data is excluded from backups.
 
 ## Permissions
 
@@ -135,9 +143,10 @@ Split Voice has no internet or microphone permission.
 | App, Android, Phone, Build | Versions and model |
 | Shizuku | Running, version, uid and permission |
 | State | Title and message |
-| Recovery pending | Whether a recovery record exists |
+| Recovery pending | Whether a recovery record exists. Expected while any preference is active, including between calls with the experiment on. |
 | Audio mode | The mode Android reported at the last check, such as `MODE_IN_CALL` or `MODE_NORMAL`, even when the card says **Ready** |
 | Recording sources | The sources requested by all active recordings Android reports, such as `MIC` or `VOICE_RECOGNITION`. `none` means Android listed no recordings. Some system audio, including phone calls, may not appear. |
+| Recording types and Last recording | During the experiment, the preference Android kept per type and the last nonempty recording snapshot (source, input type and silencing). This can outlast dictation. It is not proof that audio reached the app. |
 | Voice chat | Whether Android is in communication mode |
 | Voice app | Whether Split Voice could tell which app is in the call |
 | Using | The choice in use |
@@ -151,7 +160,7 @@ All calls go to `IAudioService` from the shell user. Split Voice also reads the 
 
 | Call | Purpose |
 | --- | --- |
-| `setPreferredDevicesForCapturePreset`, `clearPreferredDevicesForCapturePreset` | Voice chat mic, capture preset 7 (`VOICE_COMMUNICATION`) |
+| `setPreferredDevicesForCapturePreset`, `clearPreferredDevicesForCapturePreset` | `VOICE_COMMUNICATION` (7). The experiment adds `MIC` (1), `CAMCORDER` (5), `VOICE_RECOGNITION` (6), `UNPROCESSED` (9) and `VOICE_PERFORMANCE` (10). |
 | `setPreferredDevicesForStrategy`, `removePreferredDevicesForStrategy` | Voice chat output, the product strategy that serves `USAGE_VOICE_COMMUNICATION` |
 | `getPreferredDevicesForCapturePreset`, `getPreferredDevicesForStrategy` | Reading back what is set |
 | `getMode`, `isBluetoothScoOn`, `getAudioProductStrategies` | Voice chat state |

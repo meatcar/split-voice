@@ -6,12 +6,14 @@ During a call or voice chat, Android treats your headphones as a headset: it tak
 
 ## The workaround
 
-Android's audio service keeps a list of preferred devices for each kind of audio. Split Voice sets two of them:
+Android's audio service keeps a list of preferred devices for each kind of audio. By default Split Voice sets two of them:
 
 - For voice chat input (capture preset `VOICE_COMMUNICATION`), the mic you want.
 - For voice chat output (the product strategy that serves `USAGE_VOICE_COMMUNICATION`), the headphones you want. The strategy's ID differs between phones, so Split Voice looks it up.
 
-Every voice chat then uses those two devices. Clearing the preferences gives the choice back to Android.
+Apps can still pick their own devices. Clearing the preferences gives the choice back to Android.
+
+The [All recordings experiment](how-to.md#try-a-default-mic-for-all-recordings) adds five microphone preferences, including speech recognition and general recording. It sets them as soon as Bluetooth headphones and a plug-in mic are both connected. Waiting for dictation to start can be too late for the first word. The experiment leaves playback alone outside voice chats.
 
 These calls are part of Android, but they are hidden from apps and need a system permission (`MODIFY_AUDIO_ROUTING`). The shell user that `adb` uses holds it.
 
@@ -43,8 +45,8 @@ Android reports which apps are recording. During a voice chat, Split Voice asks 
 
 Changing system-wide routing from outside Android's settings is risky: a mistake would leave every call on the wrong device, with no menu to undo it. Split Voice is built so that every state can recover by itself.
 
-- **Calls only.** It changes routing only during a voice chat, and clears what it set when the call ends. Between calls, Android is in charge.
-- **Save first.** Before each change, it records the devices it will set. If the app crashes, the phone restarts or Shizuku stops, the record stays. The next time it connects outside a call, it clears those preferences.
+- **Calls only by default.** With the experiment on, disconnecting either device ends the mic preference even during a voice chat.
+- **Save first.** Before each change, it records the devices it will set for each recording type and for playback. If the app crashes, the phone restarts or Shizuku stops, the record stays. The next time it connects, it clears any preferences it no longer needs.
 - **Compare and set.** It changes a preference only when it is empty or one Split Voice set. A preference set by another app or tool is left alone and shown on screen.
 - **Read back.** After each change, it reads the preference back. A device Android did not keep counts as refused, and Split Voice moves to the next one.
 - **Degrade, never break.** A missing device, a refused device, a deleted profile or an unknown app each fall back to the next choice, and in the end to Android's own.
@@ -53,5 +55,5 @@ Changing system-wide routing from outside Android's settings is risky: a mistake
 
 - The calls are hidden, so a phone maker or a new Android version can change them. A weekly test checks them on emulators for both supported Android versions. Real phones can differ; see [Compatibility](compatibility.md).
 - Preferences are system-wide. Two apps in voice chats at once share one choice.
-- Split Voice routes voice chat only. Music and video follow Android's usual rules.
+- Music and video playback follow Android's usual rules. The experiment can change the mic used to record videos.
 - Split Voice starts working after you open it once following a restart.

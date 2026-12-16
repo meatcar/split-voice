@@ -11,6 +11,9 @@
     <string name="title_split">Split</string>
     <string name="title_not_split">Not split</string>
     <string name="ready_detail">Split Voice steps in when a voice chat starts.</string>
+    <string name="recordings_waiting">Connect Bluetooth headphones and a USB or wired mic to set a default mic.</string>
+    <string name="recordings_ready">Preferred mic: %1$s. Apps can still choose another mic.</string>
+    <string name="recordings_partial">Recording types that prefer %1$s: %2$d of %3$d. Tap Copy diagnostics for details.</string>
     <string name="off_detail">Off for all apps. Change it in Advanced.</string>
     <string name="call_detail">%1$s · %2$s</string>
     <string name="call_detail_picked">%1$s · this call</string>
@@ -21,6 +24,7 @@
     <string name="android_choice">Android\'s choice</string>
     <string name="why_foreign">Chosen by another app. Split Voice leaves it alone.</string>
     <string name="why_no_external_mic">No USB or wired mic connected</string>
+    <string name="why_no_bluetooth">No Bluetooth headphones connected</string>
     <string name="why_no_headphones">No headphones connected</string>
     <string name="why_no_profile_mic">None of this profile\'s mics are connected</string>
     <string name="why_no_profile_headphones">None of this profile\'s headphones are connected</string>
@@ -59,6 +63,7 @@
     <string name="cannot_connect">Cannot connect to Shizuku (%1$s).</string>
     <string name="connection_failed">Lost the connection to Shizuku. Start it again.</string>
     <string name="cannot_save_recovery">Cannot save the recovery record, so nothing changed.</string>
+    <string name="restore_failed">Could not restore all audio settings. Reopen Split Voice to try again.</string>
     <string name="no_result">Shizuku gave no answer. Audio state unknown.</string>
     <string name="check_failed">Cannot read audio routing.</string>
 
@@ -117,6 +122,9 @@
 
     <string name="all_apps">All apps</string>
     <string name="auto_summary">The newest USB or wired mic, with the newest headphones. Without such a mic, Android chooses.</string>
+    <string name="automatic_recordings">All recordings (experimental)</string>
+    <string name="recordings_hint">With Bluetooth headphones connected, prefer a USB or wired mic for dictation, videos and voice chats. Playback changes only for voice chats.</string>
+    <string name="recordings_summary">The newest USB or wired mic, only with Bluetooth headphones.</string>
     <string name="off_summary">Android chooses, as if Split Voice were not installed.</string>
     <string name="profiles">Profiles</string>
     <string name="profiles_hint">A profile is an ordered list of mics and headphones. Use one when Automatic doesn\'t pick what you want.</string>

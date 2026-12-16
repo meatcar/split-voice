@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
 import java.util.Locale
 
 class AdvancedActivity : Activity() {
@@ -33,8 +35,18 @@ class AdvancedActivity : Activity() {
     private fun render() {
         allApps.removeAllViews()
         val all = settings.allApps()
-        Ui.row(allApps, routes.label(all), describe(all)) {
+        val choice = Ui.row(allApps, routes.label(all), describe(all)) {
             choose(getString(R.string.all_apps), all, false) { settings.setAllApps(checkNotNull(it)) }
+        }
+        if (all == Settings.AUTO) {
+            val toggle = layoutInflater.inflate(R.layout.automatic_recordings, allApps, false) as Switch
+            toggle.text = Ui.twoLine(this, getString(R.string.automatic_recordings), getString(R.string.recordings_hint))
+            toggle.isChecked = settings.automaticRecordings
+            toggle.setOnCheckedChangeListener { _, enabled ->
+                settings.automaticRecordings = enabled
+                choice.findViewById<TextView>(R.id.row_text).text = Ui.twoLine(this, routes.label(all), describe(all))
+            }
+            allApps.addView(toggle)
         }
 
         profiles.removeAllViews()
@@ -54,7 +66,7 @@ class AdvancedActivity : Activity() {
     }
 
     private fun describe(choice: String): String = when (choice) {
-        Settings.AUTO -> getString(R.string.auto_summary)
+        Settings.AUTO -> getString(if (settings.automaticRecordings) R.string.recordings_summary else R.string.auto_summary)
         Settings.OFF -> getString(R.string.off_summary)
         else -> settings.profile(choice)?.let(::summary).orEmpty()
     }

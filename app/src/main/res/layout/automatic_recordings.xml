@@ -1,0 +1,2 @@
+<Switch xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/toggle" style="@style/Row" android:saveEnabled="false" />

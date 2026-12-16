@@ -19,6 +19,7 @@ public final class RouteServiceProbe {
         try {
             IBinder service = (IBinder) Class.forName(SERVICE).getConstructor().newInstance();
             data.writeInterfaceToken(INTERFACE);
+            data.writeBoolean(true);
             if (!service.transact(INSPECT, data, reply, 0)) throw new IllegalStateException("inspect not handled");
             reply.readException();
             Bundle result = reply.readTypedObject(Bundle.CREATOR);

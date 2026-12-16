@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.RemoteException
+import com.github.meatcar.splitvoice.RouteTrial.Target
 import org.json.JSONArray
 import org.json.JSONException
 import rikka.shizuku.Shizuku
@@ -42,7 +43,7 @@ class RouteController(context: Context) {
     data class Status(
         val devices: List<Device>, val app: String?, val choice: String, val picked: Boolean,
         val mic: Side, val headphones: Side, val refused: List<Device>,
-        val mode: Int, val sources: List<Int>,
+        val mode: Int, val sources: List<Int>, val presets: Map<Target, Side?>, val lastRecording: String?,
     ) {
         fun side(input: Boolean) = if (input) mic else headphones
         fun split() = mic.split() || headphones.split()
@@ -66,7 +67,7 @@ class RouteController(context: Context) {
     private val connectionTimeout = Runnable { connectionTimedOut() }
     private val arguments = Shizuku.UserServiceArgs(
         ComponentName("com.github.meatcar.splitvoice", RouteService::class.java.name))
-        .daemon(false).processNameSuffix("routes").debuggable(false).version(3)
+        .daemon(false).processNameSuffix("routes").debuggable(false).version(4)
     private var service: IRouteService? = null
     private var busy = false
     private var dirty = false
@@ -76,6 +77,7 @@ class RouteController(context: Context) {
     @Volatile private var pick: String? = null
     private val refused = linkedMapOf<String, Device>()
     private var app: String? = null
+    private var lastRecording: String? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -199,7 +201,8 @@ class RouteController(context: Context) {
     }
 
     private fun reconcile(remote: IRouteService): State.Inspected {
-        val inspected = require(remote.inspect())
+        val experiment = settings.automaticRecordings && settings.allApps() == Settings.AUTO
+        val inspected = require(remote.inspect(experiment || Target.entries.any { it.extra && journal.contains(it.key) }))
         val mode = inspected.getInt("mode")
         val call = mode == AudioManager.MODE_IN_COMMUNICATION
         val devices = Device.fromBundles(inspected, "devices")
@@ -212,23 +215,19 @@ class RouteController(context: Context) {
             settings.markSeen(it)
         }
         val choice = when {
+            !call && experiment -> Settings.AUTO
             !call -> Settings.OFF
             picked != null && settings.valid(picked) -> picked
             else -> settings.choiceFor(app)
         }
+        val recordings = experiment && choice == Settings.AUTO
+        lastRecording = if (recordings) inspected.getString("recording") ?: lastRecording else null
+        val recordingMic = if (recordings) Routing.recordings(devices, false, emptySet()).mic else null
+        var preferences = inspected
         while (true) {
-            val plan = Routing.plan(choice, settings.profile(choice), devices, refused.keys)
-            val mics = recorded("input")
-            val outs = recorded("output")
-            record(including(mics, plan.mic), including(outs, plan.headphones))
-            val request = Bundle().apply {
-                putParcelableArrayList("inputExpected", Device.bundles(mics))
-                putParcelableArrayList("outputExpected", Device.bundles(outs))
-                plan.mic?.let { putBundle("inputWanted", it.toBundle()) }
-                plan.headphones?.let { putBundle("outputWanted", it.toBundle()) }
-            }
-            val routed = require(remote.route(request))
-            record(owned(routed, "input"), owned(routed, "output"))
+            val plan = if (recordings) Routing.recordings(devices, call, refused.keys)
+                else Routing.plan(choice, settings.profile(choice), devices, refused.keys)
+            val routed = applyRoutes(remote, preferences, plan, recordings, recordingMic)
             var retry = false
             for (input in listOf(true, false)) {
                 val wanted = plan.side(input)
@@ -237,12 +236,54 @@ class RouteController(context: Context) {
                     retry = true
                 }
             }
-            if (retry) continue
+            if (retry) {
+                preferences = routed
+                continue
+            }
+            val presets = if (!recordings) emptyMap() else Target.entries.filter { it.preset != null }.associateWith {
+                if (routed.containsKey(it.key)) side(recordingMic, routed, inspected, it.key) else null
+            }
             val status = Status(devices, app, choice, picked == choice, side(plan.mic, routed, inspected, "input"),
                 side(plan.headphones, routed, inspected, "output"), refused.values.toList(),
-                mode, inspected.getIntegerArrayList("sources").orEmpty())
+                mode, inspected.getIntegerArrayList("sources").orEmpty(), presets, lastRecording)
             return if (call) State.Call(status) else State.Ready(status)
         }
+    }
+
+    private fun applyRoutes(remote: IRouteService, inspected: Bundle, plan: Routing.Plan,
+                            recordings: Boolean, recordingMic: Device?): Bundle {
+        fun wantedFor(target: Target) = when (target) {
+            Target.VOICE -> plan.mic
+            Target.OUTPUT -> plan.headphones
+            else -> recordingMic
+        }
+        val request = Bundle().apply { putBoolean("recordings", recordings) }
+        val before = journal.edit()
+        for (target in Target.entries) {
+            val key = target.key
+            if (!inspected.containsKey(key)) continue
+            val expected = recorded(key)
+            request.putParcelableArrayList(key + "Expected", Device.bundles(expected))
+            val wanted = wantedFor(target) ?: continue
+            val current = Device.fromBundles(inspected, key)
+            if (current.isNotEmpty() && expected.none { RouteTrial.holds(current, it) }) continue
+            before.putString(key, json(including(expected, wanted)))
+            request.putBundle(key + "Wanted", wanted.toBundle())
+        }
+        record(before)
+        val routed = require(remote.route(request))
+        val after = journal.edit()
+        for (target in Target.entries) {
+            val key = target.key
+            if (!routed.containsKey(key)) continue
+            val owned = Device.fromBundle(routed.getBundle(key + "Owned"))
+            if (owned == null) after.remove(key) else after.putString(key, json(listOf(owned)))
+        }
+        record(after)
+        check(Target.entries.none { wantedFor(it) == null && journal.contains(it.key) }) {
+            string(R.string.restore_failed)
+        }
+        return routed
     }
 
     private fun recorded(side: String): List<Device> {
@@ -256,8 +297,8 @@ class RouteController(context: Context) {
         return result
     }
 
-    private fun record(inputs: List<Device>, outputs: List<Device>) {
-        check(journal.edit().putString("input", json(inputs)).putString("output", json(outputs)).commit()) {
+    private fun record(editor: SharedPreferences.Editor) {
+        check(editor.commit()) {
             string(R.string.cannot_save_recovery)
         }
     }
@@ -327,6 +368,13 @@ class RouteController(context: Context) {
             return if (state.status.picked) string(R.string.call_detail_picked, detail) else detail
         }
         message?.let { return it }
+        if (state is State.Ready && state.status.presets.isNotEmpty()) {
+            val presets = state.status.presets.values
+            val mic = presets.firstNotNullOfOrNull { it?.wanted } ?: return string(R.string.recordings_waiting)
+            val kept = presets.count { it != null && RouteTrial.holds(it.actual, mic) }
+            return if (kept == presets.size) string(R.string.recordings_ready, mic.label(context))
+                else string(R.string.recordings_partial, mic.label(context), kept, presets.size)
+        }
         if (state is State.Ready) return string(if (settings.anythingOn()) R.string.ready_detail else R.string.off_detail)
         return ""
     }
@@ -343,6 +391,7 @@ class RouteController(context: Context) {
         val why = when {
             refusedHere.isNotEmpty() -> refused(refusedHere)
             status.choice == Settings.AUTO -> when {
+                input && status.presets.isNotEmpty() && !Routing.hasBluetooth(status.devices) -> string(R.string.why_no_bluetooth)
                 input -> string(R.string.why_no_external_mic)
                 status.mic.wanted != null -> string(R.string.why_no_headphones)
                 else -> null
@@ -398,7 +447,7 @@ class RouteController(context: Context) {
 
     fun settings() = settings
     fun shizukuRunning() = Shizuku.pingBinder()
-    fun pending() = recorded("input").isNotEmpty() || recorded("output").isNotEmpty()
+    fun pending() = Target.entries.any { recorded(it.key).isNotEmpty() }
     fun busy() = busy || binding
     fun connected() = service != null
     fun message() = message
@@ -427,8 +476,6 @@ class RouteController(context: Context) {
 
         private fun including(devices: List<Device>, device: Device?) =
             if (device == null || devices.any(device::sameEndpoint)) devices else devices + device
-
-        private fun owned(routed: Bundle, side: String) = listOfNotNull(Device.fromBundle(routed.getBundle(side + "Owned")))
 
         private fun json(devices: List<Device>) = JSONArray(devices.map { it.toJson() }).toString()
     }
